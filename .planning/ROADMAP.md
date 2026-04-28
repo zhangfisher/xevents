@@ -38,7 +38,14 @@
 4. 开发者可以手动销毁指定的 channel，系统会安全清理资源
 5. PatternMatcher 单元测试通过，支持基础的模式匹配功能
 
-**计划**: TBD
+**计划**: 5 个计划
+
+**计划列表**:
+- [ ] [01-01-PLAN.md](./phases/01-foundation/01-01-PLAN.md) — 实现 PatternMatcher 主题模式匹配引擎（支持 * 和 ** 通配符）
+- [ ] [01-02-PLAN.md](./phases/01-foundation/01-02-PLAN.md) — 实现 MessageBuffer 线程安全的环形缓冲区（支持动态扩容和满策略）
+- [ ] [01-03-PLAN.md](./phases/01-foundation/01-03-PLAN.md) — 实现 ErrorHandler 错误隔离机制（支持异步错误回调）
+- [ ] [01-04-PLAN.md](./phases/01-foundation/01-04-PLAN.md) — 实现 ChannelConfig 配置结构体（支持缓冲区配置）
+- [ ] [01-05-PLAN.md](./phases/01-foundation/01-05-PLAN.md) — 实现 ChannelManager 基础功能（创建/获取/销毁 channel）
 
 ---
 
@@ -142,7 +149,7 @@
 
 | Phase | 计划完成 | 状态 | 完成时间 |
 |-------|---------|------|---------|
-| 1. 基础组件构建 | 0/5 | 未开始 | - |
+| 1. 基础组件构建 | 0/5 | 已计划 | - |
 | 2. 核心功能实现 | 0/6 | 未开始 | - |
 | 3. 高级订阅管理 | 0/5 | 未开始 | - |
 | 4. 零拷贝优化 | 0/5 | 未开始 | - |
