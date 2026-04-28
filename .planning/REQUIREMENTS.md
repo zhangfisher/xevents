@@ -84,39 +84,46 @@
 | CHAN-01 | Phase 1 | Pending |
 | CHAN-02 | Phase 1 | Pending |
 | CHAN-03 | Phase 1 | Pending |
+| CHAN-07 | Phase 1 | Pending |
+| CONC-05 | Phase 1 | Pending |
+| CFG-01 | Phase 1 | Pending |
+| CFG-02 | Phase 1 | Pending |
+| CFG-03 | Phase 1 | Pending |
+| CFG-04 | Phase 1 | Pending |
 | CHAN-04 | Phase 2 | Pending |
 | CHAN-05 | Phase 2 | Pending |
 | CHAN-06 | Phase 2 | Pending |
-| CHAN-07 | Phase 2 | Pending |
+| MSG-01 | Phase 2 | Pending |
+| MSG-02 | Phase 2 | Pending |
+| MSG-03 | Phase 2 | Pending |
+| CONC-01 | Phase 2 | Pending |
+| CONC-02 | Phase 2 | Pending |
+| CONC-03 | Phase 2 | Pending |
+| CONC-04 | Phase 2 | Pending |
 | SUB-01 | Phase 2 | Pending |
 | SUB-02 | Phase 2 | Pending |
 | SUB-03 | Phase 2 | Pending |
 | SUB-04 | Phase 3 | Pending |
 | SUB-05 | Phase 3 | Pending |
 | SUB-06 | Phase 3 | Pending |
-| MSG-01 | Phase 2 | Pending |
-| MSG-02 | Phase 2 | Pending |
-| MSG-03 | Phase 2 | Pending |
 | MSG-04 | Phase 4 | Pending |
-| CONC-01 | Phase 2 | Pending |
-| CONC-02 | Phase 2 | Pending |
-| CONC-03 | Phase 2 | Pending |
-| CONC-04 | Phase 2 | Pending |
-| CONC-05 | Phase 1 | Pending |
-| CFG-01 | Phase 1 | Pending |
-| CFG-02 | Phase 1 | Pending |
-| CFG-03 | Phase 1 | Pending |
-| CFG-04 | Phase 1 | Pending |
-| TEST-01 | All | Pending |
-| TEST-02 | All | Pending |
-| DOC-01 | All | Pending |
-| DOC-02 | All | Pending |
+| TEST-01 | Phase 5 | Pending |
+| TEST-02 | Phase 5 | Pending |
+| DOC-01 | Phase 5 | Pending |
+| DOC-02 | Phase 5 | Pending |
 
 **Coverage:**
 - v1 requirements: 26 total
 - Mapped to phases: 26
 - Unmapped: 0 ✓
 
+**Phase Distribution:**
+- Phase 1: 9 requirements (基础组件和配置)
+- Phase 2: 12 requirements (核心功能和基础订阅)
+- Phase 3: 3 requirements (高级模式匹配)
+- Phase 4: 1 requirement (零拷贝优化)
+- Phase 5: 4 requirements (测试和文档)
+
 ---
 *Requirements defined: 2026-04-28*
-*Last updated: 2026-04-28 after initial definition*
+*Last updated: 2026-04-28 after roadmap creation*
