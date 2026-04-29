@@ -66,9 +66,9 @@ pub const EventBus = struct {
         // 生成新的 ID
         const id = self.next_id.fetchAdd(1, .monotonic);
 
-        // 创建 Node
+        // 创建 Node，传递 EventBus 引用（Phase 2 新增）
         const node = try self.allocator.create(Node);
-        node.* = try Node.init(self.allocator, id, name, options);
+        node.* = try Node.init(self.allocator, id, name, options, self);
 
         // 添加到映射表
         try self.nodes.put(id, node);
@@ -281,3 +281,55 @@ test "EventBus generateSubscriptionId() - 多线程并发调用返回唯一ID" {
     // 验证ID范围正确（1 到 num_threads * ids_per_thread）
     try std.testing.expectEqual(@as(usize, num_threads * ids_per_thread), id_set.count());
 }
+
+// ==================== 任务 2 测试：修改 create() 方法，传递 EventBus 引用给 Node ====================
+
+test "EventBus create() - 传递 EventBus 引用给 Node" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    const options = NodeOptions.initDefault();
+
+    // 创建 Node
+    const node_id = try bus.create("test-node", options);
+
+    // 获取 Node
+    const node = bus.get(node_id);
+    try std.testing.expect(node != null);
+
+    // 验证 Node 的 event_bus 字段正确指向 EventBus
+    // 通过检查 Node 可以调用 generateSubscriptionId() 验证
+    // (这里我们间接验证：Node 的 event_bus 指针不为空)
+    try std.testing.expect(@intFromPtr(node.?.event_bus) != 0);
+}
+
+test "EventBus create() - Node 可以通过 event_bus 引用调用 generateSubscriptionId()" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    const options = NodeOptions.initDefault();
+
+    // 创建多个 Node
+    const node_id1 = try bus.create("node-1", options);
+    const node_id2 = try bus.create("node-2", options);
+
+    // 获取 Node
+    const node1 = bus.get(node_id1);
+    const node2 = bus.get(node_id2);
+
+    try std.testing.expect(node1 != null);
+    try std.testing.expect(node2 != null);
+
+    // 验证 Node 的 event_bus 字段正确指向 EventBus
+    // 两个 Node 的 event_bus 应该指向同一个 EventBus 实例
+    const ptr1 = @intFromPtr(node1.?.event_bus);
+    const ptr2 = @intFromPtr(node2.?.event_bus);
+    const bus_ptr = @intFromPtr(&bus);
+    try std.testing.expectEqual(ptr1, ptr2);
+    try std.testing.expectEqual(ptr1, bus_ptr);
+}
+
