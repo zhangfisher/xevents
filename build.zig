@@ -115,6 +115,37 @@ pub fn build(b: *std.Build) void {
         run_cmd.addArgs(args);
     }
 
+    // ==================== 演示程序 ====================
+
+    // 创建演示可执行文件
+    const demo_exe = b.addExecutable(.{
+        .name = "pubsub_demo",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("examples/pubsub_demo.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "xeventbus", .module = mod },
+            },
+        }),
+    });
+
+    // 安装演示程序
+    b.installArtifact(demo_exe);
+
+    // 添加运行演示程序的步骤
+    const run_demo_step = b.step("demo", "Run the pubsub demo");
+    const run_demo_cmd = b.addRunArtifact(demo_exe);
+    run_demo_step.dependOn(&run_demo_cmd.step);
+    run_demo_cmd.step.dependOn(b.getInstallStep());
+
+    // 允许传递参数给演示程序
+    if (b.args) |args| {
+        run_demo_cmd.addArgs(args);
+    }
+
+    // ==================== 测试 ====================
+
     // Creates an executable that will run `test` blocks from the provided module.
     // Here `mod` needs to define a target, which is why earlier we made sure to
     // set the releative field.

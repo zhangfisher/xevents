@@ -8,6 +8,15 @@ pub const PatternMatcher = @import("PatternMatcher.zig");
 // 导出 NodeOptions 模块
 pub const NodeOptions = @import("NodeOptions.zig").NodeOptions;
 
+// 导出 EventBus 模块
+pub const EventBus = @import("eventBus.zig").EventBus;
+
+// 导出 Node 模块
+pub const Node = @import("node.zig").Node;
+
+// 导出 types 模块（包含 Message、SubscriptionID 等类型）
+pub const types = @import("types.zig");
+
 /// This is a documentation comment to explain the `printAnotherMessage` function below.
 ///
 /// Accepting an `Io.Writer` instance is a handy way to write reusable code.

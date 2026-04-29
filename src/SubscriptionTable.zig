@@ -233,7 +233,7 @@ pub const NodeSubscriptionTable = struct {
 
 // ==================== 测试辅助函数 ====================
 
-fn emptyCallback(msg: types.Message) anyerror {
+fn emptyCallback(msg: types.Message) anyerror!void {
     _ = msg;
     return error.TestError;
 }

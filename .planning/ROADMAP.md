@@ -76,7 +76,16 @@
 5. 多个订阅者可以并发接收消息，单个订阅者错误不影响其他订阅者
 6. Node 可以正确处理生命周期状态（ACTIVE/CLOSING/CLOSED）
 
-**计划**: TBD
+**计划**: 7 个计划
+
+**计划列表**:
+- [ ] [02-01-PLAN.md](./phases/02-core-functionality/02-01-PLAN.md) — 实现 Subscription 数据结构（订阅ID、主题模式、回调、上下文）
+- [ ] [02-02-PLAN.md](./phases/02-core-functionality/02-02-PLAN.md) — 实现 SubscriptionTable 订阅表（双层索引：by_id、by_topic）
+- [ ] [02-03-PLAN.md](./phases/02-core-functionality/02-03-PLAN.md) — 实现 Node 订阅 API（on/off/offAll 方法）
+- [ ] [02-04-PLAN.md](./phases/02-core-functionality/02-04-PLAN.md) — 实现 EventBus 全局订阅ID生成器
+- [ ] [02-05-PLAN.md](./phases/02-core-functionality/02-05-PLAN.md) — 实现消息投递功能（post/emit/send 三种语义）
+- [ ] [02-06-PLAN.md](./phases/02-core-functionality/02-06-PLAN.md) — 创建单元测试（订阅、投递、并发）
+- [ ] [02-07-PLAN.md](./phases/02-core-functionality/02-07-PLAN.md) — 创建发布订阅演示示例程序
 
 ---
 
@@ -150,7 +159,7 @@
 | Phase | 计划完成 | 状态 | 完成时间 |
 |-------|---------|------|---------|
 | 1. 基础组件构建 | 5/5 | ✅ 已完成 | 2026-04-29 |
-| 2. 核心功能实现 | 0/6 | 未开始 | - |
+| 2. 核心功能实现 | 0/7 | 规划完成 | - |
 | 3. 高级订阅管理 | 0/5 | 未开始 | - |
 | 4. 零拷贝优化 | 0/5 | 未开始 | - |
 | 5. 测试与文档 | 0/5 | 未开始 | - |
@@ -159,7 +168,7 @@
 
 ## 需求覆盖验证
 
-### Phase 1 覆盖 (8 个需求)
+### Phase 1 覆盖 (9 个需求)
 - CHAN-01 ✓
 - CHAN-02 ✓
 - CHAN-03 ✓
@@ -242,4 +251,4 @@ Phase 5: 测试与文档
 ---
 
 *路线图创建日期: 2026-04-28*
-*最后更新: 2026-04-28*
+*最后更新: 2026-04-29 (Phase 2 规划完成)*
