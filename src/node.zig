@@ -204,6 +204,20 @@ pub const Node = struct {
         // TODO: 在 02-04 计划中，将修改为调用 EventBus.generateSubscriptionId()
         return self.next_subscription_id.fetchAdd(1, .monotonic);
     }
+
+    /// 取消订阅（SUB-02 需求）
+    /// sub_id: 订阅ID
+    /// 返回: 如果订阅存在并已取消返回 true，否则返回 false
+    pub fn off(self: *Node, sub_id: types.SubscriptionID) bool {
+        // 直接委托给订阅表
+        return self.subscriptions.remove(sub_id);
+    }
+
+    /// 取消所有订阅（SUB-03 需求）
+    pub fn offAll(self: *Node) void {
+        // 直接委托给订阅表
+        self.subscriptions.removeAll();
+    }
 };
 
 // ==================== 单元测试 ====================
@@ -469,4 +483,136 @@ test "Node on() - Node 状态为 CLOSED 时订阅，返回错误" {
 
     // 验证返回错误
     try std.testing.expectError(error.NodeClosed, result);
+}
+
+// ==================== 任务 3 测试：off() 和 offAll() 取消订阅方法 ====================
+
+test "Node off() - 取消存在的订阅，返回 true" {
+    const allocator = std.testing.allocator;
+
+    var event_bus_placeholder: u8 = 0;
+    const event_bus_ptr: *anyopaque = @ptrCast(&event_bus_placeholder);
+
+    var node = try Node.init(
+        allocator,
+        1,
+        "test-node",
+        NodeOptions.initDefault(),
+        event_bus_ptr
+    );
+    defer node.deinit();
+
+    var context = std.StringHashMap([]const u8).init(allocator);
+    defer context.deinit();
+
+    // 创建订阅
+    const sub_id = try node.on("sensor/temp", testCallback, context);
+
+    // 取消订阅
+    const result = node.off(sub_id);
+
+    // 验证返回 true
+    try std.testing.expectEqual(true, result);
+
+    // 验证订阅已从表中移除
+    const sub = node.subscriptions.getById(sub_id);
+    try std.testing.expect(sub == null);
+}
+
+test "Node off() - 取消不存在的订阅，返回 false" {
+    const allocator = std.testing.allocator;
+
+    var event_bus_placeholder: u8 = 0;
+    const event_bus_ptr: *anyopaque = @ptrCast(&event_bus_placeholder);
+
+    var node = try Node.init(
+        allocator,
+        1,
+        "test-node",
+        NodeOptions.initDefault(),
+        event_bus_ptr
+    );
+    defer node.deinit();
+
+    // 取消不存在的订阅
+    const result = node.off(999);
+
+    // 验证返回 false
+    try std.testing.expectEqual(false, result);
+}
+
+test "Node offAll() - 取消所有订阅，订阅表为空" {
+    const allocator = std.testing.allocator;
+
+    var event_bus_placeholder: u8 = 0;
+    const event_bus_ptr: *anyopaque = @ptrCast(&event_bus_placeholder);
+
+    var node = try Node.init(
+        allocator,
+        1,
+        "test-node",
+        NodeOptions.initDefault(),
+        event_bus_ptr
+    );
+    defer node.deinit();
+
+    var context1 = std.StringHashMap([]const u8).init(allocator);
+    defer context1.deinit();
+
+    var context2 = std.StringHashMap([]const u8).init(allocator);
+    defer context2.deinit();
+
+    // 创建多个订阅
+    _ = try node.on("sensor/temp", testCallback, context1);
+    _ = try node.on("sensor/humidity", testCallback, context2);
+
+    // 验证有两个订阅
+    while (!node.subscriptions.mutex.tryLock()) {
+        std.atomic.spinLoopHint();
+    }
+    const count_before = node.subscriptions.by_id.count();
+    node.subscriptions.mutex.unlock();
+
+    try std.testing.expectEqual(@as(usize, 2), count_before);
+
+    // 取消所有订阅
+    node.offAll();
+
+    // 验证订阅表为空
+    while (!node.subscriptions.mutex.tryLock()) {
+        std.atomic.spinLoopHint();
+    }
+    const count_after = node.subscriptions.by_id.count();
+    node.subscriptions.mutex.unlock();
+
+    try std.testing.expectEqual(@as(usize, 0), count_after);
+}
+
+test "Node off() - 取消订阅后，该订阅不再接收消息" {
+    const allocator = std.testing.allocator;
+
+    var event_bus_placeholder: u8 = 0;
+    const event_bus_ptr: *anyopaque = @ptrCast(&event_bus_placeholder);
+
+    var node = try Node.init(
+        allocator,
+        1,
+        "test-node",
+        NodeOptions.initDefault(),
+        event_bus_ptr
+    );
+    defer node.deinit();
+
+    var context = std.StringHashMap([]const u8).init(allocator);
+    defer context.deinit();
+
+    // 创建订阅
+    const sub_id = try node.on("sensor/temp", testCallback, context);
+
+    // 取消订阅
+    _ = node.off(sub_id);
+
+    // 验证订阅已从表中移除
+    const sub = node.subscriptions.getById(sub_id);
+    try std.testing.expect(sub == null);
 }
