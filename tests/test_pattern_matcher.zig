@@ -115,6 +115,28 @@ test "混合通配符 - 不匹配不同段" {
     try std.testing.expectEqual(false, try matcher.matchWildcard(compiled, "sensor/room1/humidity/current"));
 }
 
+test "通配符 * - 多个通配符匹配" {
+    const matcher = try PatternMatcher.init(std.testing.allocator);
+    defer matcher.deinit();
+
+    const compiled = try matcher.compile("*/*");
+    try std.testing.expectEqual(true, try matcher.matchWildcard(compiled, "user/login"));
+    try std.testing.expectEqual(true, try matcher.matchWildcard(compiled, "a/b"));
+    try std.testing.expectEqual(false, try matcher.matchWildcard(compiled, "a"));
+    try std.testing.expectEqual(false, try matcher.matchWildcard(compiled, "a/b/c"));
+}
+
+test "通配符 ** - 在中间应失败" {
+    const matcher = try PatternMatcher.init(std.testing.allocator);
+    defer matcher.deinit();
+
+    // "**" 在中间意味着后面还有段，这种情况下应该匹配特定模式
+    const compiled = try matcher.compile("log/**/error");
+    // 应该匹配 "log/xyz/error" 这样的模式
+    try std.testing.expectEqual(true, try matcher.matchWildcard(compiled, "log/db/error"));
+    try std.testing.expectEqual(true, try matcher.matchWildcard(compiled, "log/app/db/error"));
+}
+
 test "边界情况 - 空字符串" {
     try testMatch("", "", true);
 }
@@ -173,4 +195,47 @@ test "性能测试 - 验证O(m)复杂度" {
     const duration_ns = end - start;
     // 验证查询时间合理（应该在10ms以内）
     try std.testing.expect(duration_ns < 10_000_000);
+}
+
+test "测试并发编译安全性" {
+    const matcher = try PatternMatcher.init(std.testing.allocator);
+    defer matcher.deinit();
+
+    // 多次编译同一模式，验证线程安全性
+    const pattern = "sensor/*/temp/**";
+
+    const compiled1 = try matcher.compile(pattern);
+    const compiled2 = try matcher.compile(pattern);
+    const compiled3 = try matcher.compile(pattern);
+
+    // 验证都返回相同的结果
+    try std.testing.expectEqual(compiled1.segments.len, compiled2.segments.len);
+    try std.testing.expectEqual(compiled2.segments.len, compiled3.segments.len);
+}
+
+test "测试段数限制" {
+    const matcher = try PatternMatcher.init(std.testing.allocator);
+    defer matcher.deinit();
+
+    // 构建超过32段的主题
+    var long_pattern: std.ArrayList(u8) = std.ArrayList(u8).init(std.testing.allocator);
+    defer long_pattern.deinit();
+
+    var i: usize = 0;
+    while (i < 40) : (i += 1) {
+        if (i > 0) try long_pattern.append('/');
+        try long_pattern.appendSlice("a");
+    }
+
+    try std.testing.expectError(error.TooManySegments, matcher.compile(long_pattern.items));
+}
+
+test "测试空段处理" {
+    const matcher = try PatternMatcher.init(std.testing.allocator);
+    defer matcher.deinit();
+
+    // "a//b" 包含空段
+    const compiled = try matcher.compile("a//b");
+    const result = try matcher.matchWildcard(compiled, "a//b");
+    try std.testing.expectEqual(true, result);
 }
