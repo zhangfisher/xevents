@@ -1,10 +1,10 @@
-# xchannel
+# xevents
 
 ## What This Is
 
-使用 Zig 0.16 的最新异步 API（std.Io.Group、std.Io.async、std.Io.concurrent）开发的多线程消息总线库。提供类似 Go channel 的通信机制，支持发布订阅模式和 channel 间异步通信，适用于应用内事件系统、分布式通信和实时数据处理场景。
+使用 Zig 0.16 的最新异步 API（std.Io.Group、std.Io.async、std.Io.concurrent）开发的多线程消息总线库。提供类似 Go channel 的通信机制，支持发布订阅模式和 node 间异步通信，适用于应用内事件系统、分布式通信和实时数据处理场景。
 
-## Core Value
+## Core Value 
 
 提供高性能、类型安全的多线程异步通信机制，支持零拷贝消息传递和灵活的主题订阅过滤。
 
@@ -16,22 +16,23 @@
 
 ### Active
 
-- [ ] ChannelManager 统一管理所有 channel（创建、获取、销毁）
-- [ ] 每个 channel 具有唯一 ID 和名称
-- [ ] channel 配置参数（缓冲区大小、缓冲策略等）
+- [ ] EventBus 统一管理所有 node（创建、获取、销毁）
+- [ ] 每个 node 具有唯一 ID 和名称
+- [ ] node 配置参数（缓冲区大小、缓冲策略等）
 - [ ] 统一消息结构 {type: string, payload: []u8, meta: 强类型结构体}
-- [ ] channel.post(type, payload) - 异步发布到缓冲区，立即返回
-- [ ] channel.emit(type, payload) - 同步发布，等待所有订阅者接收完成
-- [ ] channel.send(<channelName>, payload) - 异步发送到其他 channel
-- [ ] channel.on("<channelName>/<type>", callback) - 订阅指定 channel 的主题
-- [ ] channel.off() - 取消指定订阅
-- [ ] channel.offAll() - 取消所有订阅
+- [ ] node.post(type, payload,retain) - 异步发布到缓冲区，立即返回
+- [ ] node.emit(type, payload,retain) - 同步发布，等待所有订阅者接收完成
+- [ ] node.send(<nodeName>, payload) - 异步发送到其他 node
+- [ ] node.on("<nodeName>/<type>", callback) - 订阅指定 node 的主题
+- [ ] node.on("<type>", callback) - 订阅当前 node 的主题
+- [ ] node.off() - 取消指定订阅
+- [ ] node.offAll() - 取消所有订阅
 - [ ] 主题模式匹配：使用 / 作为分隔符，* 匹配任意一段，** 在末尾匹配后续所有
 - [ ] 零拷贝消息传递（订阅者共享引用）
-- [ ] ChannelManager.onError 回调处理订阅者错误
+- [ ] EventBus.onError 回调处理订阅者错误
 - [ ] 缓冲区满策略可配置（阻塞、丢弃旧消息、返回错误）
 - [ ] 多线程支持（基于 std.Io.concurrent）
-- [ ] 手动销毁 channel
+- [ ] 手动销毁 node
 - [ ] 简化的 API 命名风格
 - [ ] 提供完整的使用示例和文档
 
@@ -49,7 +50,7 @@
 - 需要充分利用这些新 API 实现高效的并发消息传递
 
 **设计灵感**：
-- Go channel 的 CSP（通信顺序进程）模型
+- Go node 的 CSP（通信顺序进程）模型
 - Node.js EventEmitter 的发布订阅模式
 - 零拷贝设计减少内存分配和复制开销
 
@@ -73,7 +74,7 @@
 | 零拷贝消息传递 | 性能优化，减少内存分配和复制 | — Pending |
 | 错误隔离策略 | 单个订阅者错误不应影响系统其他部分 | — Pending |
 | 主题模式匹配 | / 分隔符，* 和 ** 通配符提供灵活过滤 | — Pending |
-| 手动销毁 channel | 明确的生命周期管理，避免意外释放 | — Pending |
+| 手动销毁 node | 明确的生命周期管理，避免意外释放 | — Pending |
 | 强类型 meta 结构体 | 符合 Zig 类型安全哲学，编译时检查 | — Pending |
 | 缓冲区策略可配置 | 不同场景需要不同的权衡 | — Pending |
 

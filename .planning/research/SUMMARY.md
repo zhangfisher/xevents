@@ -1,4 +1,4 @@
-# Research Summary: xchannel (Zig 异步消息系统)
+# Research Summary: xevents (Zig 异步消息系统)
 
 **研究日期**: 2026-04-28
 **项目**: 使用 Zig 0.16 异步 API 开发的多线程消息总线库
@@ -22,7 +22,7 @@
 ### 2. 标准特性（Table Stakes）
 
 **必须实现的功能**:
-1. ✅ ChannelManager 统一管理所有 channel
+1. ✅ EventBus 统一管理所有 Node
 2. ✅ 支持 post()/emit()/send() 三种发送语义
 3. ✅ 主题模式匹配（`*` 和 `**` 通配符）
 4. ✅ 零拷贝消息传递（引用计数）
@@ -34,9 +34,9 @@
 
 **三层架构**:
 ```
-ChannelManager（全局管理）
+EventBus（全局管理）
     ↓
-Channel（单个通道）← MessageBuffer + SubscriptionRegistry
+Node（单个通道）← MessageBuffer + SubscriptionRegistry
     ↓
 MessageRouter/Dispatcher（消息分发）← std.Io.Group
 ```
@@ -51,7 +51,7 @@ MessageRouter/Dispatcher（消息分发）← std.Io.Group
 **高风险**:
 - ⚠️ 零拷贝引用生命周期 → **缓解**: 引用计数 + 明确文档
 - ⚠️ 并发竞态条件 → **缓解**: 原子状态机 + RwLock
-- ⚠️ Channel 关闭竞态 → **缓解**: CLOSING 状态 + 等待 pending 操作
+- ⚠️ Node 关闭竞态 → **缓解**: CLOSING 状态 + 等待 pending 操作
 
 **中风险**:
 - ⚠️ 模式匹配性能 → **缓解**: Trie 索引 + 预编译模式
@@ -74,9 +74,9 @@ MessageRouter/Dispatcher（消息分发）← std.Io.Group
 ### Phase 2: 核心功能（Core）
 **目标**: 实现基本的发布订阅能力
 
-- [ ] Channel - 整合 Phase 1 组件
+- [ ] Node - 整合 Phase 1 组件
 - [ ] MessageRouter - 使用 std.Io.Group 的分发逻辑
-- [ ] ChannelManager - 全局 channel 管理
+- [ ] EventBus - 全局 Node 管理
 
 **风险**: 需要充分测试并发场景
 
@@ -99,7 +99,7 @@ MessageRouter/Dispatcher（消息分发）← std.Io.Group
 - **模式匹配**: O(m) 其中 m 是主题段数（Trie 索引）
 
 ### 吞吐量
-- **目标**: 每秒 100,000+ 消息（单 channel，单订阅者）
+- **目标**: 每秒 100,000+ 消息（单 Node，单订阅者）
 - **多订阅者**: 线性扩展（使用 std.Io.concurrent）
 
 ### 内存

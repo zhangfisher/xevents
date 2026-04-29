@@ -2,28 +2,27 @@
 
 ## Core Components
 
-### ChannelManager
-- **Responsibility**: 统一管理所有 channel 的生命周期（创建、获取、销毁）和全局配置
+### EventBus
+- **Responsibility**: 统一管理所有 Node 的生命周期（创建、获取、销毁）和全局配置
 - **Interfaces**:
-  - `createChannel(name: []const u8, config: ChannelConfig) !ChannelID`
-  - `getChannel(id: ChannelID) ?*Channel`
-  - `getChannelByName(name: []const u8) ?*Channel`
-  - `destroyChannel(id: ChannelID) void`
+  - `creat(name: []const u8, config: NodeOptions) !*Node`
+  - `get(name: []const u8) ?*Node`
+  - `destroyNode(name:[]const u8) void`
   - `onError(callback: ErrorHandler) void` - 全局错误处理回调
 - **Dependencies**:
-  - Channel（拥有多个 channel 实例）
+  - Node（拥有多个 Node 实例）
   - std.Io.Group（用于管理异步任务）
-  - 互斥锁（保护 channel 注册表）
+  - 互斥锁（保护 Node 注册表）
 
-### Channel
+### Node
 - **Responsibility**: 单个消息通道的核心实现，管理消息缓冲、订阅者和消息分发
 - **Interfaces**:
-  - `post(message: Message) !void` - 异步发布到缓冲区，立即返回
-  - `emit(message: Message) !void` - 同步发布，等待所有订阅者处理完成
-  - `send(targetChannelName: []const u8, message: Message) !void` - 跨 channel 发送
-  - `subscribe(pattern: []const u8, callback: SubscriptionCallback) !SubscriptionID`
-  - `unsubscribe(subscription_id: SubscriptionID) void`
-  - `unsubscribeAll() void`
+  - `post(message: Message,retain:bool) !void` - 异步发布到缓冲区，立即返回
+  - `emit(message: Message,retain:bool) !void` - 同步发布，等待所有订阅者处理完成
+  - `send(targetNodeName: []const u8, message: Message) !void` - 跨 Node 发送
+  - `on(pattern: []const u8, callback: SubscriptionCallback) !SubscriptionID`
+  - `off(subscription_id: SubscriptionID) void`
+  - `offAll() void`
 - **Dependencies**:
   - SubscriptionRegistry（管理订阅者）
   - MessageBuffer（环形缓冲区）
@@ -85,7 +84,7 @@
 ```
 [应用代码]
     ↓
-[ChannelManager] → [Channel 1, Channel 2, ...]
+[EventBus] → [Node 1, Node 2, ...]
     ↓                   ↓
 [订阅/发布]      [MessageBuffer] + [SubscriptionRegistry]
                       ↓
@@ -101,27 +100,27 @@
 ### Data Flow
 
 #### 发布流程（post - 异步）
-1. **应用调用** `channel.post(message)` 
-2. **Channel** 验证消息格式，创建零拷贝消息引用
+1. **应用调用** `node.post(message)` 
+2. **Node** 验证消息格式，创建零拷贝消息引用
 3. **MessageBuffer** 将消息添加到环形缓冲区（应用策略：阻塞/丢弃/返回错误）
-4. **Channel** 立即返回，不等待订阅者处理
+4. **Node** 立即返回，不等待订阅者处理
 5. **后台任务**（通过 std.Io.Group）异步从缓冲区取消息并分发
 
 #### 发布流程（emit - 同步）
-1. **应用调用** `channel.emit(message)`
-2. **Channel** 验证消息格式
+1. **应用调用** `node.emit(message)`
+2. **Node** 验证消息格式
 3. **SubscriptionRegistry** 查找所有匹配的订阅
 4. **MessageRouter** 使用 `std.Io.concurrent` 并发调用所有订阅者
-5. **Channel** 等待所有订阅者完成（或错误处理）
+5. **Node** 等待所有订阅者完成（或错误处理）
 6. **返回结果**（成功/失败）
 
-#### 跨 Channel 发送
-1. **Channel A** 收到 `send(targetChannelName, message)` 调用
-2. **ChannelManager** 查找目标 channel
-3. **目标 Channel** 执行正常的 post/emit 流程
+#### 跨 Node 发送
+1. **Node A** 收到 `send(targetNodeName, message)` 调用
+2. **EventBus** 查找目标 Node
+3. **目标 Node** 执行正常的 post/emit 流程
 
 #### 订阅流程
-1. **应用调用** `channel.subscribe(pattern, callback)`
+1. **应用调用** `node.on(pattern, callback)`
 2. **PatternMatcher** 编译并验证模式
 3. **SubscriptionRegistry** 注册订阅，返回唯一 SubscriptionID
 4. **后续消息** 自动匹配并路由到该订阅
@@ -143,14 +142,14 @@
 
 ### Phase 2: 核心功能（Core）
 **组件**:
-- Channel（整合 Phase 1 组件）
+- Node（整合 Phase 1 组件）
 - MessageRouter/Dispatcher（分发逻辑）
-- ChannelManager（全局管理）
+- EventBus（全局管理）
 
 **原因**:
-- Channel 需要所有 Phase 1 组件
+- Node 需要所有 Phase 1 组件
 - MessageRouter 需要理解 std.Io.Group 和并发模型
-- ChannelManager 依赖 Channel 的完整实现
+- EventBus 依赖 Node 的完整实现
 - 这是系统的核心功能，提供基本的发布订阅能力
 
 ### Phase 3: 高级特性（Advanced）
@@ -169,9 +168,9 @@
 ## Concurrency Model
 
 ### Thread Safety
-- **ChannelManager**: 使用 `std.Thread.Mutex` 保护 channel 注册表的访问
-- **Channel**: 
-  - MessageBuffer 使用原子操作或专用互斥锁（避免持有 Channel 大锁）
+- **EventBus**: 使用 `std.Thread.Mutex` 保护 Node 注册表的访问
+- **Node**: 
+  - MessageBuffer 使用原子操作或专用互斥锁（避免持有 Node 大锁）
   - SubscriptionRegistry 使用读写锁（读多写少场景）
 - **MessageBuffer**: 
   - 单生产者/单消费者（SPSC）场景可使用无锁环形缓冲区
@@ -189,7 +188,7 @@
 
 ### Performance Considerations
 - **热路径（Hot Paths）**:
-  - `channel.post()` - 需要极低延迟（目标：< 100ns）
+  - `node.post()` - 需要极低延迟（目标：< 100ns）
   - 消息分发 - 使用 `std.Io.concurrent` 并行调用订阅者
   - 模式匹配 - 预编译模式，缓存匹配结果
 

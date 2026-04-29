@@ -18,12 +18,12 @@
   ```zig
   // 错误：订阅者存储引用用于后续处理
   var stored_msg: ?*Message = null;
-  channel.on("event", (msg) => {
+  node.on("event", (msg) => {
       stored_msg = msg; // 危险！msg可能在回调后被释放
   });
   
   // 正确：订阅者复制需要的数据
-  channel.on("event", (msg) => {
+  node.on("event", (msg) => {
       stored_msg = allocator.dupe(Message, msg);
   });
   ```
@@ -79,15 +79,15 @@
 
 ## Concurrency Issues
 
-### Channel关闭时的竞态条件
-- **Problem**: 一个线程正在channel.post()，另一个线程调用channel.destroy()。可能导致：
+### Node关闭时的竞态条件
+- **Problem**: 一个线程正在node.post()，另一个线程调用node.destroy()。可能导致：
   - 写入已释放的内存
   - 订阅者列表在遍历中被修改
   - 后续操作使用悬空指针
 - **Warning Signs**:
   - 罕见的崩溃，仅在并发销毁时出现
   - ThreadSanitizer检测到数据竞争
-  - 崩溃堆栈显示访问已销毁的channel
+  - 崩溃堆栈显示访问已销毁的node
 - **Prevention**:
   - 使用原子状态机：ACTIVE → CLOSING → CLOSED
   - destroy()先设置CLOSING标志，等待所有进行中的post完成
@@ -97,22 +97,22 @@
 - **Example**:
   ```zig
   // 错误：直接销毁
-  fn destroy(channel: *Channel) void {
-      channel.deinit(); // 可能有其他线程正在post
+  fn destroy(node: *Node) void {
+      node.deinit(); // 可能有其他线程正在post
   }
   
   // 正确：状态机+等待
-  fn destroy(channel: *Channel) void {
-      _ = @atomicStore(State, &channel.state, CLOSING, .monotonic);
-      channel.mutex.lock();
-      defer channel.mutex.unlock();
+  fn destroy(node: *Node) void {
+      _ = @atomicStore(State, &node.state, CLOSING, .monotonic);
+      node.mutex.lock();
+      defer node.mutex.unlock();
       // 等待pending_messages == 0
-      channel.deinit();
+      node.deinit();
   }
   ```
 
 ### 订阅者注册/注销时的竞态条件
-- **Problem**: 在消息投递过程中（遍历订阅者列表），另一个线程调用channel.on()或channel.off()。可能导致：
+- **Problem**: 在消息投递过程中（遍历订阅者列表），另一个线程调用node.on()或node.off()。可能导致：
   - 遍历到已注销的订阅者（use-after-free）
   - 新注册的订阅者可能收到也可能错过当前消息
   - 订阅者列表迭代器失效
@@ -129,17 +129,17 @@
 - **Example**:
   ```zig
   // 错误：无锁保护
-  fn notifySubscribers(channel: *Channel, msg: Message) void {
-      for (channel.subscribers.items) |sub| {
+  fn notifySubscribers(node: *Node, msg: Message) void {
+      for (node.subscribers.items) |sub| {
           sub.callback(msg); // 另一个线程可能正在修改此数组
       }
   }
   
   // 正确：读锁保护
-  fn notifySubscribers(channel: *Channel, msg: Message) void {
-      channel.rwlock.lockShared();
-      defer channel.rwlock.unlockShared();
-      for (channel.subscribers.items) |sub| {
+  fn notifySubscribers(node: *Node, msg: Message) void {
+      node.rwlock.lockShared();
+      defer node.rwlock.unlockShared();
+      for (node.subscribers.items) |sub| {
           sub.callback(msg);
       }
   }
@@ -193,7 +193,7 @@
   - 构建订阅者索引：按主题分段构建Trie树
   - 将精确匹配和模式匹配分开处理
   - 对通配符订阅进行特殊优化（如Bloom filter快速预判）
-  - 限制单个channel的订阅者数量或建议拆分channel
+  - 限制单个node的订阅者数量或建议拆分node
   - 提供性能基准测试供用户参考
 - **Phase**: Phase 3（主题过滤）
 - **Example**:
@@ -263,14 +263,14 @@
 - **Example**:
   ```zig
   // 危险：无超时限制
-  fn emit(channel: *Channel, msg: Message) !void {
+  fn emit(node: *Node, msg: Message) !void {
       for (subscribers) |sub| {
           try sub.callback(msg); // 订阅者可能阻塞很久
       }
   }
   
   // 安全：添加超时
-  fn emit(channel: *Channel, msg: Message, timeout_ms: u64) !void {
+  fn emit(node: *Node, msg: Message, timeout_ms: u64) !void {
       for (subscribers) |sub| {
           const start = std.time.nanoTimestamp();
           try sub.callback(msg);
@@ -292,7 +292,7 @@
 - **Warning Signs**:
   - 用户问题："订阅者出错时会发生什么？"
   - 生产环境静默丢失消息
-  - 订阅者bug导致整个channel停止工作
+  - 订阅者bug导致整个node停止工作
 - **Prevention**:
   - 在文档中明确说明错误处理策略
   - 默认策略：隔离订阅者错误，记录但继续通知其他订阅者
@@ -303,7 +303,7 @@
 - **Example**:
   ```zig
   // 不明确：错误被忽略
-  fn emit(channel: *Channel, msg: Message) void {
+  fn emit(node: *Node, msg: Message) void {
       for (subscribers) |sub| {
           sub.callback(msg) catch {}; // 吞掉错误？
       }
@@ -316,13 +316,13 @@
           callback,     // 调用onError
       };
       
-  fn emit(channel: *Channel, msg: Message) !void {
+  fn emit(node: *Node, msg: Message) !void {
       for (subscribers) |sub| {
           sub.callback(msg) catch |err| {
-              switch (channel.error_strategy) {
+              switch (node.error_strategy) {
                   .ignore => continue,
                   .stop => return err,
-                  .callback => channel.onError(err, sub, msg),
+                  .callback => node.onError(err, sub, msg),
               }
           }
       }
@@ -330,7 +330,7 @@
   ```
 
 ### 订阅者注销时缺少清理机制
-- **Problem**: `channel.off()`只从列表中移除订阅者，但不清理其持有的资源（如关闭的文件句柄、网络连接、定时器等）。导致资源泄漏。
+- **Problem**: `node.off()`只从列表中移除订阅者，但不清理其持有的资源（如关闭的文件句柄、网络连接、定时器等）。导致资源泄漏。
 - **Warning Signs**:
   - 长时间运行后文件描述符耗尽
   - 内存泄漏但订阅者列表为空
@@ -345,14 +345,14 @@
 - **Example**:
   ```zig
   // 危险：无清理
-  fn off(channel: *Channel, id: SubscriberId) void {
-      _ = channel.subscribers.orderedRemove(id);
+  fn off(node: *Node, id: SubscriberId) void {
+      _ = node.subscribers.orderedRemove(id);
       // 订阅者可能有未释放的资源
   }
   
   // 安全：调用cleanup
-  fn off(channel: *Channel, id: SubscriberId) void {
-      const sub = channel.subscribers.orderedRemove(id);
+  fn off(node: *Node, id: SubscriberId) void {
+      const sub = node.subscribers.orderedRemove(id);
       if (sub.cleanup) |cleanup_fn| {
           cleanup_fn(sub.userdata);
       }
@@ -360,11 +360,11 @@
   
   // 或者：RAII风格
   const Subscription = struct {
-      channel: *Channel,
+      node: *Node,
       id: SubscriberId,
       
       fn deinit(self: *Subscription) void {
-          self.channel.off(self.id);
+          self.node.off(self.id);
       }
   };
   ```
@@ -381,24 +381,24 @@
 - **Prevention**:
   - 提供类型安全的API模板：
     ```zig
-    fn channel.on(T: type, type_str: []const u8, callback: fn(T)void)
+    fn node.on(T: type, type_str: []const u8, callback: fn(T)void)
     ```
   - 或者使用Zig的@typeInfo在编译时验证类型
   - 在文档中强调类型不匹配的风险
   - 提供示例展示正确用法
-  - 考虑提供强类型的channel封装（为每种消息类型创建独立channel）
+  - 考虑提供强类型的node封装（为每种消息类型创建独立node）
 - **Phase**: Phase 1（API设计）
 - **Example**:
   ```zig
   // 不安全：用户需要手动处理类型
-  channel.on("sensor_data", (msg) => {
+  node.on("sensor_data", (msg) => {
       const data = @as(*SensorData, @ptrCast(msg.payload.ptr)).*;
       // 如果类型错误会崩溃
   });
   
   // 安全：类型安全封装
-  fn on(comptime T: type, channel: *Channel, type_str: []const u8, callback: fn(T)void) !void {
-      channel.onRaw(type_str, (raw_msg) => {
+  fn on(comptime T: type, node: *Node, type_str: []const u8, callback: fn(T)void) !void {
+      node.onRaw(type_str, (raw_msg) => {
           const data = try std.json.parseFromSlice(T, allocator, raw_msg.payload, .{});
           callback(data);
       });
@@ -424,12 +424,12 @@
 - **Example**:
   ```zig
   test "concurrent subscribe and unsubscribe" {
-      const channel = try Channel.init(allocator);
-      defer channel.destroy();
+      const node = try Node.init(allocator);
+      defer node.destroy();
       
       var threads: [10]std.Thread = undefined;
       for (&threads) |*t| {
-          t.* = try std.Thread.spawn(.{}, worker, .{channel});
+          t.* = try std.Thread.spawn(.{}, worker, .{node});
       }
       for (threads) |t| t.join();
   }
@@ -458,18 +458,18 @@
 - **Example**:
   ```zig
   // 危险：panic传播
-  fn notify(channel: *Channel, msg: Message) void {
+  fn notify(node: *Node, msg: Message) void {
       for (subscribers) |sub| {
           sub.callback(msg); // 如果panic会终止程序
       }
   }
   
   // 安全：捕获并隔离错误
-  fn notify(channel: *Channel, msg: Message) void {
+  fn notify(node: *Node, msg: Message) void {
       for (subscribers) |sub| {
           sub.callback(msg) catch |err| {
               std.log.err("Subscriber {} error on message {}: {}", .{sub.id, msg.type, err});
-              if (channel.onError) |handler| {
+              if (node.onError) |handler| {
                   handler(err, sub, msg);
               }
           };
@@ -478,7 +478,7 @@
   ```
 
 ### 资源清理顺序依赖
-- **Problem**: 测试中channel销毁时，如果订阅者持有channel的引用，或channel持有订阅者的资源，销毁顺序可能导致：
+- **Problem**: 测试中node销毁时，如果订阅者持有node的引用，或node持有订阅者的资源，销毁顺序可能导致：
   - double-free
   - use-after-free
   - 资源泄漏
@@ -498,19 +498,19 @@
   ```zig
   // 问题：循环引用
   const Subscriber = struct {
-      channel: *Channel,  // 强引用
+      node: *Node,  // 强引用
       callback: fn(Message)void,
   };
   
-  const Channel = struct {
+  const Node = struct {
       subscribers: []*Subscriber, // 强引用
       // 双方持有强引用，无法正确释放
   };
   
   // 解决：明确生命周期
-  fn off(channel: *Channel, sub: *Subscriber) void {
-      // 订阅者负责注销自己，channel不持有订阅者所有权
-      _ = channel.subscribers.swapRemove(sub);
+  fn off(node: *Node, sub: *Subscriber) void {
+      // 订阅者负责注销自己，node不持有订阅者所有权
+      _ = node.subscribers.swapRemove(sub);
   }
   ```
 
@@ -520,7 +520,7 @@
 ## Sources
 
 - [MIT Reading: Queues and Message-Passing](https://web.mit.edu/6.031/www/sp21/classes/23-queues/) - Race conditions in message-passing systems
-- [9 Critical Go Channel Pitfalls and How to Avoid Them](https://medium.com/@sanhdoan/9-critical-go-channel-pitfalls-and-how-to-avoid-them-c1d862af988e) - Common channel implementation mistakes
+- [9 Critical Go Channel Pitfalls and How to Avoid Them](https://medium.com/@sanhdoan/9-critical-go-node-pitfalls-and-how-to-avoid-them-c1d862af988e) - Common node implementation mistakes
 - [Why Your Event-Driven Architecture Is Causing Race Conditions](https://algocademy.com/blog/why-your-event-driven-architecture-is-causing-race-conditions-and-how-to-fix-it/) - Event system concurrency issues
 - [Zig GitHub Issue #3180](https://github.com/ziglang/zig/issues/3180) - Memory safety and use-after-free in Zig
 - [The Computational Complexity of Topic Exchanges in RabbitMQ](https://medium.com/@lkumar94/the-computational-complexity-of-topic-exchanges-in-rabbitmq-benchmarks-pathologies-and-design-467dd1e3387a) - Wildcard matching performance

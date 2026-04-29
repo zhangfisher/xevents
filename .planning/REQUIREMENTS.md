@@ -1,25 +1,24 @@
-# Requirements: xchannel
+# Requirements: xevents
 
 **Defined:** 2026-04-28
 **Core Value:** 提供高性能、类型安全的多线程异步通信机制，支持零拷贝消息传递和灵活的主题订阅过滤。
 
 ## v1 Requirements
 
-### Channel Operations
+### Node Operations
 
-- [ ] **CHAN-01**: ChannelManager 可以创建具有唯一 ID 和名称的 channel
-- [ ] **CHAN-02**: ChannelManager 可以通过 ID 或名称获取已存在的 channel
-- [ ] **CHAN-03**: ChannelManager 可以手动销毁指定的 channel
-- [ ] **CHAN-04**: Channel 可以通过 channel.post(type, payload) 异步发布消息到缓冲区并立即返回
-- [ ] **CHAN-05**: Channel 可以通过 channel.emit(type, payload) 同步发布消息并等待所有订阅者接收完成
-- [ ] **CHAN-06**: Channel 可以通过 channel.send(<channelName>, payload) 向其他 channel 异步发送消息
-- [ ] **CHAN-07**: Channel 支持可配置的缓冲区大小和缓冲区满策略（阻塞/丢弃旧消息/返回错误）
+- [ ] **CHAN-02**: EventBus 可以通过名称获取已存在的 node
+- [ ] **CHAN-03**: EventBus 可以手动销毁指定的 node
+- [ ] **CHAN-04**: Node 可以通过 node.post(type, payload,retain) 异步发布消息到缓冲区并立即返回
+- [ ] **CHAN-05**: Node 可以通过 node.emit(type, payload,retain) 同步发布消息并等待所有订阅者接收完成
+- [ ] **CHAN-06**: Node 可以通过 node.send(<NodeName>, payload) 向其他 node 异步发送消息
+- [ ] **CHAN-07**: Node 支持可配置的缓冲区大小和缓冲区满策略（阻塞/丢弃旧消息/返回错误）
 
 ### Subscription Management
 
-- [ ] **SUB-01**: Channel 可以通过 channel.on("<channelName>/<type>", callback) 订阅指定 channel 的主题
-- [ ] **SUB-02**: Channel 可以通过 channel.off(subscription_id) 取消指定订阅
-- [ ] **SUB-03**: Channel 可以通过 channel.offAll() 取消所有订阅
+- [ ] **SUB-01**: Node 可以通过 node.on("<nodeName>/<type>", callback) 订阅指定 node 的主题
+- [ ] **SUB-02**: Node 可以通过 node.off(subscription_id) 取消指定订阅
+- [ ] **SUB-03**: Node 可以通过 node.offAll() 取消所有订阅
 - [ ] **SUB-04**: 订阅支持主题模式匹配，使用 / 作为分隔符
 - [ ] **SUB-05**: 模式匹配支持 * 通配符匹配任意一段（如 `user/*` 匹配 `user/login`）
 - [ ] **SUB-06**: 模式匹配支持 ** 通配符在末尾匹配后续所有（如 `log/**` 匹配 `log/error/db`）
@@ -33,18 +32,18 @@
 
 ### Concurrency & Error Handling
 
-- [ ] **CONC-01**: Channel 支持多线程环境，基于 std.Io.concurrent 实现
-- [ ] **CONC-02**: Channel 使用 std.Io.Group 并发执行订阅者回调
-- [ ] **CONC-03**: 单个订阅者的错误通过 ChannelManager.onError 回调处理，不影响其他订阅者
-- [ ] **CONC-04**: Channel 使用状态机（ACTIVE/CLOSING/CLOSED）管理生命周期
-- [ ] **CONC-05**: Channel 销毁时等待进行中的消息投递完成
+- [ ] **CONC-01**: Node 支持多线程环境，基于 std.Io.concurrent 实现
+- [ ] **CONC-02**: Node 使用 std.Io.Group 并发执行订阅者回调
+- [ ] **CONC-03**: 单个订阅者的错误通过 EventBus.onError 回调处理，不影响其他订阅者
+- [ ] **CONC-04**: Node 使用状态机（ACTIVE/CLOSING/CLOSED）管理生命周期
+- [ ] **CONC-05**: Node 销毁时等待进行中的消息投递完成
 
 ### Configuration
 
-- [ ] **CFG-01**: Channel 支持 channel.options 配置结构体
-- [ ] **CFG-02**: Channel 可以配置是否启用缓冲
-- [ ] **CFG-03**: Channel 可以配置缓冲区大小
-- [ ] **CFG-04**: Channel 可以配置缓冲区满时的策略
+- [ ] **CFG-01**: Node 支持 node.options 配置结构体
+- [ ] **CFG-02**: Node 可以配置是否启用缓冲
+- [ ] **CFG-03**: Node 可以配置缓冲区大小
+- [ ] **CFG-04**: Node 可以配置缓冲区满时的策略
 
 ### Testing & Documentation
 

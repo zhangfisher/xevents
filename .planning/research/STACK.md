@@ -50,12 +50,11 @@
 
 ## Required Data Structures
 
-### Channel
+### Node
 - **Purpose**: 表示单个消息通道，管理订阅者和消息缓冲
 - **Fields**:
-  - `id: ChannelID` - 唯一标识符
   - `name: []const u8` - 通道名称
-  - `config: ChannelConfig` - 配置参数
+  - `options: NoeOptions` - 配置参数
   - `buffer: *MessageBuffer` - 消息缓冲区
   - `subscriptions: *SubscriptionRegistry` - 订阅者注册表
   - `state: Atomic(State)` - 通道状态（ACTIVE/CLOSING/CLOSED）
@@ -80,17 +79,14 @@
   - `filter: ?MessageFilter` - 可选的额外过滤器
 - **Confidence**: HIGH - 标准订阅模式
 
-### ChannelManager
-- **Purpose**: 全局管理所有 channel
+### EventBus
+- **Purpose**: 全局管理所有 node
 - **Key Responsibilities**:
-  - 创建、获取、销毁 channel
-  - channel 名称到 ID 的映射
+  - 创建、获取、销毁 node
   - 全局错误处理回调
-  - 跨 channel 消息路由
+  - 跨 node 消息路由
 - **Fields**:
-  - `channels: std.HashMap(ChannelID, *Channel)`
-  - `name_map: std.HashMap([]const u8, ChannelID)`
-  - `next_id: Atomic(ChannelID)`
+  - `nodes: std.HashMap(name: []const u8, *Node)`  
   - `mutex: std.Thread.Mutex`
   - `on_error: ?ErrorHandler`
 - **Confidence**: HIGH - 标准管理器模式
@@ -129,7 +125,7 @@
 
 ### 编译时特性
 - **Comptime 模式验证**: 可以在编译时验证主题模式的有效性
-- **泛型 Channel**: 可以为特定消息类型创建类型安全的 channel
+- **泛型 Node**: 可以为特定消息类型创建类型安全的 node
 - **零开销抽象**: 使用 `inline` 和 `comptime` 消除不必要的运行时开销
 
 ### 内存管理
@@ -148,7 +144,7 @@
 
 - **第三方异步库**: Zig 0.16 的 std.Io 已提供异步支持，避免引入额外依赖
 - **复杂的调度器**: 使用 std.Io.Group 即可，不需要自建任务调度
-- **全局状态**: 避免使用全局变量，通过 ChannelManager 管理所有状态
+- **全局状态**: 避免使用全局变量，通过 EventBus 管理所有状态
 - **C 风格的回调**: 使用 Zig 的函数指针和结构体方法，更类型安全
 - **字符串拼接作为主题**: 使用预编译的模式，避免运行时解析开销
 

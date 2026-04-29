@@ -45,6 +45,11 @@ pub const CompiledPattern = struct {
                 }
             } else if (segment.type == .DOUBLE_WILDCARD) {
                 // ** 匹配所有后续段
+                // ** 是模式的最后一段，所以只要主题不为空就匹配
+                // 但如果当前已经没有主题内容了，则不匹配（需要至少一个段）
+                if (topic_start >= topic.len) {
+                    return false;
+                }
                 return true;
             }
 
@@ -66,14 +71,14 @@ pub const CompiledPattern = struct {
 pub const PatternMatcher = struct {
     allocator: std.mem.Allocator,
     pattern_cache: std.StringHashMap(CompiledPattern),
-    mutex: std.Thread.Mutex,
+    mutex: std.atomic.Mutex,
 
     /// 初始化模式匹配器
     pub fn init(allocator: std.mem.Allocator) !PatternMatcher {
         return PatternMatcher{
             .allocator = allocator,
             .pattern_cache = std.StringHashMap(CompiledPattern).init(allocator),
-            .mutex = std.Thread.Mutex{},
+            .mutex = .unlocked,
         };
     }
 
@@ -81,9 +86,16 @@ pub const PatternMatcher = struct {
     pub fn deinit(self: *PatternMatcher) void {
         var iter = self.pattern_cache.iterator();
         while (iter.next()) |entry| {
-            // 释放编译后的模式段
+            // 释放编译后的模式段中的 EXACT 类型的值
+            for (entry.value_ptr.segments) |segment| {
+                if (segment.type == .EXACT) {
+                    self.allocator.free(segment.value);
+                }
+            }
+            // 释放编译后的模式段数组
             self.allocator.free(entry.value_ptr.segments);
-            // original 是从缓存键借用的，不需要释放
+            // 释放缓存的模式字符串键
+            self.allocator.free(entry.key_ptr.*);
         }
         self.pattern_cache.deinit();
     }
@@ -97,7 +109,9 @@ pub const PatternMatcher = struct {
 
         // 检查缓存
         {
-            self.mutex.lock();
+            while (!self.mutex.tryLock()) {
+                std.atomic.spinLoopHint();
+            }
             defer self.mutex.unlock();
 
             if (self.pattern_cache.get(pattern)) |compiled| {
@@ -106,21 +120,21 @@ pub const PatternMatcher = struct {
         }
 
         // 分割模式
-        var segments = std.ArrayList([]const u8).init(self.allocator);
-        defer segments.deinit();
+        var segment_list = try std.ArrayList([]const u8).initCapacity(self.allocator, 16);
+        defer segment_list.deinit(self.allocator);
 
         var iter = std.mem.splitScalar(u8, pattern, '/');
         while (iter.next()) |segment| {
-            try segments.append(segment);
+            try segment_list.append(self.allocator, segment);
         }
 
         // 验证段数限制
-        if (segments.items.len > 32) {
+        if (segment_list.items.len > 32) {
             return error.TooManySegments;
         }
 
         // 验证模式语法
-        for (segments.items) |segment| {
+        for (segment_list.items) |segment| {
             // 不允许 "*user" 或 "user**" 这样的无效模式
             if (segment.len > 1) {
                 if (segment[0] == '*' or segment[segment.len - 1] == '*') {
@@ -136,10 +150,10 @@ pub const PatternMatcher = struct {
         }
 
         // 构建编译后的模式
-        var compiled_segments = try self.allocator.alloc(PatternSegment, segments.items.len);
+        var compiled_segments = try self.allocator.alloc(PatternSegment, segment_list.items.len);
         errdefer self.allocator.free(compiled_segments);
 
-        for (segments.items, 0..) |segment, i| {
+        for (segment_list.items, 0..) |segment, i| {
             if (std.mem.eql(u8, segment, "*")) {
                 compiled_segments[i] = PatternSegment{
                     .type = .WILDCARD,
@@ -167,7 +181,9 @@ pub const PatternMatcher = struct {
 
         // 缓存编译结果
         {
-            self.mutex.lock();
+            while (!self.mutex.tryLock()) {
+                std.atomic.spinLoopHint();
+            }
             defer self.mutex.unlock();
 
             // 再次检查（可能在等待锁时已被其他线程添加）
@@ -226,14 +242,14 @@ pub const PatternMatcher = struct {
 
 // 测试辅助函数
 test "PatternMatcher - 基础初始化" {
-    const matcher = try PatternMatcher.init(std.testing.allocator);
+    var matcher = try PatternMatcher.init(std.testing.allocator);
     defer matcher.deinit();
 
     try std.testing.expectEqual(@as(usize, 0), matcher.pattern_cache.count());
 }
 
 test "PatternMatcher - 编译简单模式" {
-    const matcher = try PatternMatcher.init(std.testing.allocator);
+    var matcher = try PatternMatcher.init(std.testing.allocator);
     defer matcher.deinit();
 
     const compiled = try matcher.compile("user/login");
@@ -243,7 +259,7 @@ test "PatternMatcher - 编译简单模式" {
 }
 
 test "PatternMatcher - 编译通配符模式" {
-    const matcher = try PatternMatcher.init(std.testing.allocator);
+    var matcher = try PatternMatcher.init(std.testing.allocator);
     defer matcher.deinit();
 
     const compiled = try matcher.compile("user/*");
@@ -253,7 +269,7 @@ test "PatternMatcher - 编译通配符模式" {
 }
 
 test "PatternMatcher - 精确匹配" {
-    const matcher = try PatternMatcher.init(std.testing.allocator);
+    var matcher = try PatternMatcher.init(std.testing.allocator);
     defer matcher.deinit();
 
     const result = matcher.matchExact("user/login", "user/login");
@@ -264,7 +280,7 @@ test "PatternMatcher - 精确匹配" {
 }
 
 test "PatternMatcher - 通配符匹配" {
-    const matcher = try PatternMatcher.init(std.testing.allocator);
+    var matcher = try PatternMatcher.init(std.testing.allocator);
     defer matcher.deinit();
 
     const compiled = try matcher.compile("user/*");
@@ -276,7 +292,7 @@ test "PatternMatcher - 通配符匹配" {
 }
 
 test "PatternMatcher - 双通配符匹配" {
-    const matcher = try PatternMatcher.init(std.testing.allocator);
+    var matcher = try PatternMatcher.init(std.testing.allocator);
     defer matcher.deinit();
 
     const compiled = try matcher.compile("log/**");
@@ -288,7 +304,7 @@ test "PatternMatcher - 双通配符匹配" {
 }
 
 test "PatternMatcher - 无效模式拒绝" {
-    const matcher = try PatternMatcher.init(std.testing.allocator);
+    var matcher = try PatternMatcher.init(std.testing.allocator);
     defer matcher.deinit();
 
     // "*user" 无效
@@ -299,22 +315,22 @@ test "PatternMatcher - 无效模式拒绝" {
 }
 
 test "PatternMatcher - 模式长度限制" {
-    const matcher = try PatternMatcher.init(std.testing.allocator);
+    var matcher = try PatternMatcher.init(std.testing.allocator);
     defer matcher.deinit();
 
-    var long_pattern: std.ArrayList(u8) = std.ArrayList(u8).init(std.testing.allocator);
-    defer long_pattern.deinit();
+    var long_pattern = try std.ArrayList(u8).initCapacity(std.testing.allocator, 300);
+    defer long_pattern.deinit(std.testing.allocator);
 
     var i: usize = 0;
     while (i < 300) : (i += 1) {
-        try long_pattern.append('a');
+        try long_pattern.append(std.testing.allocator, 'a');
     }
 
     try std.testing.expectError(error.PatternTooLong, matcher.compile(long_pattern.items));
 }
 
 test "PatternMatcher - 缓存功能" {
-    const matcher = try PatternMatcher.init(std.testing.allocator);
+    var matcher = try PatternMatcher.init(std.testing.allocator);
     defer matcher.deinit();
 
     const pattern = "sensor/*/temp/**";

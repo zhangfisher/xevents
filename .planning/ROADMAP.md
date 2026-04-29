@@ -1,4 +1,4 @@
-# Roadmap: xchannel
+# Roadmap: xevents
 
 **项目**: 使用 Zig 0.16 异步 API 的多线程消息总线库
 **创建日期**: 2026-04-28
@@ -10,7 +10,7 @@
 ## Phases
 
 - [ ] **Phase 1: 基础组件构建** - 构建独立、可测试的基础模块（PatternMatcher、MessageBuffer、ErrorHandler、配置系统）
-- [ ] **Phase 2: 核心功能实现** - 实现基本的发布订阅能力（Channel、MessageRouter、ChannelManager）
+- [ ] **Phase 2: 核心功能实现** - 实现基本的发布订阅能力（Node、MessageRouter、EventBus）
 - [ ] **Phase 3: 高级订阅管理** - 实现订阅注册表和主题模式匹配
 - [ ] **Phase 4: 零拷贝优化** - 实现引用计数和零拷贝消息传递
 - [ ] **Phase 5: 测试与文档** - 完善测试覆盖和文档
@@ -26,16 +26,16 @@
 **依赖**: 无（首个阶段）
 
 **需求**:
-- CHAN-01, CHAN-02, CHAN-03 (ChannelManager 基础功能)
+- CHAN-01, CHAN-02, CHAN-03 (EventBus 基础功能)
 - CHAN-07 (缓冲区配置)
-- CONC-05 (Channel 状态机)
+- CONC-05 (Node 状态机)
 - CFG-01, CFG-02, CFG-03, CFG-04 (配置系统)
 
 **成功标准**（用户可观察的行为）:
-1. 开发者可以创建 ChannelManager 实例并创建具有唯一 ID 和名称的 channel
-2. 开发者可以配置 channel 的缓冲区大小和满策略（阻塞/丢弃/返回错误）
-3. 开发者可以通过 ID 或名称获取已创建的 channel
-4. 开发者可以手动销毁指定的 channel，系统会安全清理资源
+1. 开发者可以创建 EventBus 实例并创建具有唯一 ID 和名称的 node
+2. 开发者可以配置 node 的缓冲区大小和满策略（阻塞/丢弃/返回错误）
+3. 开发者可以通过名称获取已创建的 node
+4. 开发者可以手动销毁指定的 node，系统会安全清理资源
 5. PatternMatcher 单元测试通过，支持基础的模式匹配功能
 
 **计划**: 5 个计划
@@ -44,8 +44,8 @@
 - [ ] [01-01-PLAN.md](./phases/01-foundation/01-01-PLAN.md) — 实现 PatternMatcher 主题模式匹配引擎（支持 * 和 ** 通配符）
 - [ ] [01-02-PLAN.md](./phases/01-foundation/01-02-PLAN.md) — 实现 MessageBuffer 线程安全的环形缓冲区（支持动态扩容和满策略）
 - [ ] [01-03-PLAN.md](./phases/01-foundation/01-03-PLAN.md) — 实现 ErrorHandler 错误隔离机制（支持异步错误回调）
-- [ ] [01-04-PLAN.md](./phases/01-foundation/01-04-PLAN.md) — 实现 ChannelConfig 配置结构体（支持缓冲区配置）
-- [ ] [01-05-PLAN.md](./phases/01-foundation/01-05-PLAN.md) — 实现 ChannelManager 基础功能（创建/获取/销毁 channel）
+- [ ] [01-04-PLAN.md](./phases/01-foundation/01-04-PLAN.md) — 实现 NodeOptions 配置结构体（支持缓冲区配置）
+- [ ] [01-05-PLAN.md](./phases/01-foundation/01-05-PLAN.md) — 实现 EventBus 基础功能（创建/获取/销毁 node）
 
 ---
 
@@ -58,7 +58,7 @@
 **需求**:
 - CHAN-04 (异步发布 post)
 - CHAN-05 (同步发布 emit)
-- CHAN-06 (跨 channel 发送 send)
+- CHAN-06 (跨 node 发送 send)
 - MSG-01, MSG-02, MSG-03 (消息结构定义)
 - CONC-01 (多线程支持)
 - CONC-02 (并发执行回调)
@@ -69,12 +69,12 @@
 - SUB-03 (取消所有订阅 offAll)
 
 **成功标准**（用户可观察的行为）:
-1. 开发者可以使用 channel.post(type, payload) 异步发布消息并立即返回
-2. 开发者可以使用 channel.emit(type, payload) 同步发布消息并等待所有订阅者完成
-3. 开发者可以使用 channel.send(<channelName>, payload) 向其他 channel 发送消息
+1. 开发者可以使用 node.post(type, payload,retain) 异步发布消息并立即返回
+2. 开发者可以使用 node.emit(type, payload,retain) 同步发布消息并等待所有订阅者完成
+3. 开发者可以使用 node.send(<nodeName>, payload) 向其他 node 发送消息
 4. 消息包含 type、payload 和 meta 三个字段，符合定义的结构
 5. 多个订阅者可以并发接收消息，单个订阅者错误不影响其他订阅者
-6. Channel 可以正确处理生命周期状态（ACTIVE/CLOSING/CLOSED）
+6. Node 可以正确处理生命周期状态（ACTIVE/CLOSING/CLOSED）
 
 **计划**: TBD
 
@@ -137,7 +137,7 @@
 **成功标准**（用户可观察的行为）:
 1. 所有核心功能都有对应的单元测试，测试覆盖率达到 80%+
 2. 使用 ThreadSanitizer 运行测试套件，无数据竞争警告
-3. 提供完整的使用示例代码，展示主要功能（创建 channel、发布订阅、模式匹配）
+3. 提供完整的使用示例代码，展示主要功能（创建 node、发布订阅、模式匹配）
 4. API 文档说明每个公开函数的行为、参数和返回值
 5. 文档包含最佳实践和常见陷阱说明
 
@@ -225,7 +225,7 @@ Phase 5: 测试与文档
 
 1. **Milestone 1**: 基础组件可用（Phase 1 完成）
    - PatternMatcher、MessageBuffer、ErrorHandler 可独立测试
-   - ChannelManager 可以管理 channel 生命周期
+   - EventBus 可以管理 node 生命周期
 
 2. **Milestone 2**: 核心功能可用（Phase 2 完成）
    - 完整的发布订阅功能

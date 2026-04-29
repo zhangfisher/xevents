@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git commit *)",
+      "Skill(gsd-discuss-phase)",
+      "Skill(gsd-plan-phase)"
+    ]
+  }
+}
