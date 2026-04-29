@@ -9,7 +9,7 @@
 
 ## Phases
 
-- [ ] **Phase 1: 基础组件构建** - 构建独立、可测试的基础模块（PatternMatcher、MessageBuffer、ErrorHandler、配置系统）
+- [x] **Phase 1: 基础组件构建** - 构建独立、可测试的基础模块（PatternMatcher、MessageBuffer、ErrorHandler、配置系统）
 - [ ] **Phase 2: 核心功能实现** - 实现基本的发布订阅能力（Node、MessageRouter、EventBus）
 - [ ] **Phase 3: 高级订阅管理** - 实现订阅注册表和主题模式匹配
 - [ ] **Phase 4: 零拷贝优化** - 实现引用计数和零拷贝消息传递
@@ -41,11 +41,11 @@
 **计划**: 5 个计划
 
 **计划列表**:
-- [ ] [01-01-PLAN.md](./phases/01-foundation/01-01-PLAN.md) — 实现 PatternMatcher 主题模式匹配引擎（支持 * 和 ** 通配符）
-- [ ] [01-02-PLAN.md](./phases/01-foundation/01-02-PLAN.md) — 实现 MessageBuffer 线程安全的环形缓冲区（支持动态扩容和满策略）
-- [ ] [01-03-PLAN.md](./phases/01-foundation/01-03-PLAN.md) — 实现 ErrorHandler 错误隔离机制（支持异步错误回调）
-- [ ] [01-04-PLAN.md](./phases/01-foundation/01-04-PLAN.md) — 实现 NodeOptions 配置结构体（支持缓冲区配置）
-- [ ] [01-05-PLAN.md](./phases/01-foundation/01-05-PLAN.md) — 实现 EventBus 基础功能（创建/获取/销毁 node）
+- [x] [01-01-PLAN.md](./phases/01-foundation/01-01-PLAN.md) — 实现 PatternMatcher 主题模式匹配引擎（支持 * 和 ** 通配符）
+- [x] [01-02-PLAN.md](./phases/01-foundation/01-02-PLAN.md) — 实现 MessageBuffer 线程安全的环形缓冲区（支持动态扩容和满策略）
+- [x] [01-03-PLAN.md](./phases/01-foundation/01-03-PLAN.md) — 实现 ErrorHandler 错误隔离机制（支持异步错误回调）
+- [x] [01-04-PLAN.md](./phases/01-foundation/01-04-PLAN.md) — 实现 NodeOptions 配置结构体（支持缓冲区配置）
+- [x] [01-05-PLAN.md](./phases/01-foundation/01-05-PLAN.md) — 实现 EventBus 基础功能（创建/获取/销毁 node）
 
 ---
 
@@ -149,7 +149,7 @@
 
 | Phase | 计划完成 | 状态 | 完成时间 |
 |-------|---------|------|---------|
-| 1. 基础组件构建 | 0/5 | 已计划 | - |
+| 1. 基础组件构建 | 5/5 | ✅ 已完成 | 2026-04-29 |
 | 2. 核心功能实现 | 0/6 | 未开始 | - |
 | 3. 高级订阅管理 | 0/5 | 未开始 | - |
 | 4. 零拷贝优化 | 0/5 | 未开始 | - |
