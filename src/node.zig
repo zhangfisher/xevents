@@ -31,6 +31,8 @@ pub const Node = struct {
     /// EventBus 引用（用于生成全局订阅ID）
     /// 使用 *anyopaque 避免循环依赖，在实际使用时转换为 *EventBus
     event_bus: *anyopaque,
+    /// 临时订阅ID计数器（用于测试，将在 02-04 计划中替换为 EventBus 的全局计数器）
+    next_subscription_id: std.atomic.Value(u64),
 
     /// 初始化 Node
     pub fn init(
@@ -76,6 +78,7 @@ pub const Node = struct {
             .buffer = buffer_ptr,
             .subscriptions = sub_table,
             .event_bus = event_bus,
+            .next_subscription_id = std.atomic.Value(u64).init(1),
         };
     }
 
@@ -154,6 +157,53 @@ pub const Node = struct {
     pub fn decrementPendingMessages(self: *Node) void {
         _ = self.pending_messages.fetchSub(1, .monotonic);
     }
+
+    // ==================== Phase 2 订阅管理方法 ====================
+
+    /// 订阅主题（SUB-01 需求，实现决策 D-05, D-06）
+    /// topic: 主题模式（支持精确匹配和 *、** 通配符）
+    /// callback: 订阅回调函数
+    /// context: 订阅上下文（HashMap，会被传递给回调）
+    /// 返回: 订阅ID
+    pub fn on(
+        self: *Node,
+        topic: []const u8,
+        callback: types.SubscriptionCallback,
+        context: std.StringHashMap([]const u8)
+    ) !types.SubscriptionID {
+        // 检查节点状态
+        if (self.state.load(.monotonic) == .Closed) {
+            return error.NodeClosed;
+        }
+
+        // 生成订阅ID（临时实现，使用节点内的原子计数器）
+        const sub_id = self.generateSubscriptionId();
+
+        // 创建订阅
+        const sub = try Subscription.init(
+            self.allocator,
+            sub_id,
+            topic,
+            callback,
+            context,
+            self.name
+        );
+
+        // 添加到订阅表
+        try self.subscriptions.add(sub);
+
+        return sub_id;
+    }
+
+    /// 辅助方法：生成订阅ID（临时实现）
+    /// 注意：这不是全局唯一的，但足够用于测试
+    /// 在 02-04 计划中，将修改为调用 EventBus.generateSubscriptionId()
+    fn generateSubscriptionId(self: *Node) types.SubscriptionID {
+        // 临时实现：使用节点内的原子计数器
+        // 这不是全局唯一的，但足够用于单个节点的测试
+        // TODO: 在 02-04 计划中，将修改为调用 EventBus.generateSubscriptionId()
+        return self.next_subscription_id.fetchAdd(1, .monotonic);
+    }
 };
 
 // ==================== 单元测试 ====================
@@ -224,4 +274,199 @@ test "Node deinit - 正确清理订阅表资源" {
     node.deinit();
 
     // 如果没有内存泄漏，测试通过
+}
+
+// ==================== 任务 2 测试：on() 订阅方法 ====================
+
+/// 测试辅助回调函数
+fn testCallback(msg: types.Message) anyerror {
+    _ = msg;
+    return error.TestError;
+}
+
+test "Node on() - 订阅精确匹配主题，返回有效订阅ID" {
+    const allocator = std.testing.allocator;
+
+    var event_bus_placeholder: u8 = 0;
+    const event_bus_ptr: *anyopaque = @ptrCast(&event_bus_placeholder);
+
+    var node = try Node.init(
+        allocator,
+        1,
+        "test-node",
+        NodeOptions.initDefault(),
+        event_bus_ptr
+    );
+    defer node.deinit();
+
+    // 创建上下文（使用字符串字面量，不需要手动释放）
+    var context = std.StringHashMap([]const u8).init(allocator);
+    defer context.deinit();
+
+    // 订阅精确匹配主题
+    const sub_id = try node.on("sensor/temp", testCallback, context);
+
+    // 验证返回了有效的订阅ID
+    try std.testing.expect(sub_id >= 0);
+}
+
+test "Node on() - 订阅模式匹配主题（包含通配符），返回有效订阅ID" {
+    const allocator = std.testing.allocator;
+
+    var event_bus_placeholder: u8 = 0;
+    const event_bus_ptr: *anyopaque = @ptrCast(&event_bus_placeholder);
+
+    var node = try Node.init(
+        allocator,
+        1,
+        "test-node",
+        NodeOptions.initDefault(),
+        event_bus_ptr
+    );
+    defer node.deinit();
+
+    var context = std.StringHashMap([]const u8).init(allocator);
+    defer {
+        var iter = context.iterator();
+        while (iter.next()) |entry| {
+            allocator.free(entry.key_ptr.*);
+            allocator.free(entry.value_ptr.*);
+        }
+        context.deinit();
+    }
+
+    // 订阅模式匹配主题
+    const sub_id = try node.on("sensor/*", testCallback, context);
+
+    // 验证返回了有效的订阅ID
+    try std.testing.expect(sub_id >= 0);
+}
+
+test "Node on() - 订阅时传递上下文，上下文正确存储" {
+    const allocator = std.testing.allocator;
+
+    var event_bus_placeholder: u8 = 0;
+    const event_bus_ptr: *anyopaque = @ptrCast(&event_bus_placeholder);
+
+    var node = try Node.init(
+        allocator,
+        1,
+        "test-node",
+        NodeOptions.initDefault(),
+        event_bus_ptr
+    );
+    defer node.deinit();
+
+    // 创建上下文（使用字符串字面量，不需要手动释放）
+    var context = std.StringHashMap([]const u8).init(allocator);
+    defer context.deinit();
+
+    try context.put("location", "客厅");
+    try context.put("type", "温度显示器");
+
+    // 订阅并传递上下文
+    const sub_id = try node.on("sensor/temp", testCallback, context);
+
+    // 通过查询验证订阅存在
+    // 注意：由于 getById() 返回的指针可能失效，我们使用 getByTopic() 来验证
+    var results = try node.subscriptions.getByTopic("sensor/temp");
+    defer {
+        for (results.items) |*r| {
+            const r_copy = r; r_copy.deinit();
+        }
+        results.deinit(allocator);
+    }
+
+    // 验证至少有一个订阅
+    try std.testing.expect(results.items.len >= 1);
+
+    // 验证上下文正确存储（找到我们创建的订阅）
+    var found = false;
+    for (results.items) |*sub| {
+        if (sub.id == sub_id) {
+            try std.testing.expectEqualStrings("客厅", sub.context.get("location").?);
+            try std.testing.expectEqualStrings("温度显示器", sub.context.get("type").?);
+            found = true;
+            break;
+        }
+    }
+    try std.testing.expect(found);
+}
+
+test "Node on() - 同一主题多次订阅，返回不同的订阅ID" {
+    const allocator = std.testing.allocator;
+
+    var event_bus_placeholder: u8 = 0;
+    const event_bus_ptr: *anyopaque = @ptrCast(&event_bus_placeholder);
+
+    var node = try Node.init(
+        allocator,
+        1,
+        "test-node",
+        NodeOptions.initDefault(),
+        event_bus_ptr
+    );
+    defer node.deinit();
+
+    var context1 = std.StringHashMap([]const u8).init(allocator);
+    defer {
+        var iter = context1.iterator();
+        while (iter.next()) |entry| {
+            allocator.free(entry.key_ptr.*);
+            allocator.free(entry.value_ptr.*);
+        }
+        context1.deinit();
+    }
+
+    var context2 = std.StringHashMap([]const u8).init(allocator);
+    defer {
+        var iter = context2.iterator();
+        while (iter.next()) |entry| {
+            allocator.free(entry.key_ptr.*);
+            allocator.free(entry.value_ptr.*);
+        }
+        context2.deinit();
+    }
+
+    // 同一主题多次订阅
+    const sub_id1 = try node.on("sensor/temp", testCallback, context1);
+    const sub_id2 = try node.on("sensor/temp", testCallback, context2);
+
+    // 验证返回不同的订阅ID
+    try std.testing.expect(sub_id1 != sub_id2);
+}
+
+test "Node on() - Node 状态为 CLOSED 时订阅，返回错误" {
+    const allocator = std.testing.allocator;
+
+    var event_bus_placeholder: u8 = 0;
+    const event_bus_ptr: *anyopaque = @ptrCast(&event_bus_placeholder);
+
+    var node = try Node.init(
+        allocator,
+        1,
+        "test-node",
+        NodeOptions.initDefault(),
+        event_bus_ptr
+    );
+    defer node.deinit();
+
+    // 关闭节点
+    node.close();
+
+    var context = std.StringHashMap([]const u8).init(allocator);
+    defer {
+        var iter = context.iterator();
+        while (iter.next()) |entry| {
+            allocator.free(entry.key_ptr.*);
+            allocator.free(entry.value_ptr.*);
+        }
+        context.deinit();
+    }
+
+    // 尝试在 CLOSED 状态下订阅
+    const result = node.on("sensor/temp", testCallback, context);
+
+    // 验证返回错误
+    try std.testing.expectError(error.NodeClosed, result);
 }

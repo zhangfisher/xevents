@@ -103,14 +103,13 @@ pub const NodeSubscriptionTable = struct {
             // 如果列表为空，删除主题条目
             if (id_list.items.len == 0) {
                 id_list.deinit(self.allocator);
-                const removed = self.by_topic.remove(sub.value.topic_pattern);
-                if (removed) {
-                    self.allocator.free(sub.value.topic_pattern);
-                }
+                _ = self.by_topic.remove(sub.value.topic_pattern);
+                // 注意：不释放 sub.value.topic_pattern，因为下面会调用 deinit()
+                // 而 deinit() 会释放它
             }
         }
 
-        // 清理订阅资源
+        // 清理订阅资源（包括 topic_pattern）
         {
             var mutable_sub = sub.value;
             mutable_sub.deinit();
@@ -214,18 +213,19 @@ pub const NodeSubscriptionTable = struct {
         }
         defer self.mutex.unlock();
 
-        // 清理 by_id 中的所有订阅
+        // 清理 by_id 中的所有订阅（这会释放 topic_pattern）
         var iter = self.by_id.iterator();
         while (iter.next()) |entry| {
             entry.value_ptr.*.deinit();
         }
         self.by_id.clearRetainingCapacity();
 
-        // 清理 by_topic 中的所有 ArrayList
+        // 清理 by_topic 中的所有 ArrayList（不释放键，因为上面已经释放了）
         var topic_iter = self.by_topic.iterator();
         while (topic_iter.next()) |entry| {
             entry.value_ptr.deinit(self.allocator);
-            self.allocator.free(entry.key_ptr.*);
+            // 注意：不释放 entry.key_ptr.*，因为 Subscription.deinit() 已经释放了 topic_pattern
+            // 而 topic_pattern 就是 entry.key_ptr.*
         }
         self.by_topic.clearRetainingCapacity();
     }
