@@ -5,6 +5,9 @@ const Io = std.Io;
 // 导出 PatternMatcher 模块
 pub const PatternMatcher = @import("PatternMatcher.zig");
 
+// 导出 NodeOptions 模块
+pub const NodeOptions = @import("NodeOptions.zig").NodeOptions;
+
 /// This is a documentation comment to explain the `printAnotherMessage` function below.
 ///
 /// Accepting an `Io.Writer` instance is a handy way to write reusable code.
