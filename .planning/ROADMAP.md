@@ -10,7 +10,7 @@
 ## Phases
 
 - [x] **Phase 1: 基础组件构建** - 构建独立、可测试的基础模块（PatternMatcher、MessageBuffer、ErrorHandler、配置系统）
-- [ ] **Phase 2: 核心功能实现** - 实现基本的发布订阅能力（Node、MessageRouter、EventBus）
+- [x] **Phase 2: 核心功能实现** - 实现基本的发布订阅能力（Node、MessageRouter、EventBus）
 - [ ] **Phase 3: 高级订阅管理** - 实现订阅注册表和主题模式匹配
 - [ ] **Phase 4: 零拷贝优化** - 实现引用计数和零拷贝消息传递
 - [ ] **Phase 5: 测试与文档** - 完善测试覆盖和文档
@@ -107,7 +107,14 @@
 4. 模式匹配性能满足要求（复杂模式匹配 < 10μs）
 5. 订阅注册表可以高效地管理大量订阅关系
 
-**计划**: TBD
+**计划**: 5 个计划
+
+**计划列表**:
+- [ ] [03-01-PLAN.md](./phases/03-advanced-subscriptions/03-01-PLAN.md) — 优化 PatternMatcher 的 Trie 索引实现，扩展支持复杂嵌套通配符
+- [ ] [03-02-PLAN.md](./phases/03-advanced-subscriptions/03-02-PLAN.md) — 优化 SubscriptionTable 查询性能，使用混合索引设计（O(n) → O(m)）
+- [ ] [03-03-PLAN.md](./phases/03-advanced-subscriptions/03-03-PLAN.md) — 创建全面测试套件（单元测试、并发测试、性能基准测试）
+- [ ] [03-04-PLAN.md](./phases/03-advanced-subscriptions/03-04-PLAN.md) — 创建示例程序（模式匹配演示、大规模性能演示）
+- [ ] [03-05-PLAN.md](./phases/03-advanced-subscriptions/03-05-PLAN.md) — Phase 3 最终验证和总结，为进入 Phase 4 做准备
 
 ---
 
@@ -251,4 +258,4 @@ Phase 5: 测试与文档
 ---
 
 *路线图创建日期: 2026-04-28*
-*最后更新: 2026-04-29 (Phase 2 规划完成)*
+*最后更新: 2026-04-29 (Phase 3 规划完成)*
