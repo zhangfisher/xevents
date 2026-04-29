@@ -8,6 +8,7 @@ const MessageBuffer = @import("MessageBuffer.zig").MessageBuffer;
 // Phase 2 新增导入
 const Subscription = @import("Subscription.zig").Subscription;
 const NodeSubscriptionTable = @import("SubscriptionTable.zig").NodeSubscriptionTable;
+const EventBus = @import("eventBus.zig").EventBus; // Phase 2 新增：用于调用全局订阅ID生成器
 
 /// Node ID 类型
 pub const NodeID = u64;
@@ -195,14 +196,13 @@ pub const Node = struct {
         return sub_id;
     }
 
-    /// 辅助方法：生成订阅ID（临时实现）
-    /// 注意：这不是全局唯一的，但足够用于测试
-    /// 在 02-04 计划中，将修改为调用 EventBus.generateSubscriptionId()
+    /// 辅助方法：生成订阅ID（通过 EventBus）（Phase 2 修改，实现决策 D-03）
+    /// 使用 @ptrCast 和 @alignCast 将 event_bus 转换为 *EventBus 并调用 generateSubscriptionId()
+    /// 这样可以确保所有节点共享同一个订阅ID空间
     fn generateSubscriptionId(self: *Node) types.SubscriptionID {
-        // 临时实现：使用节点内的原子计数器
-        // 这不是全局唯一的，但足够用于单个节点的测试
-        // TODO: 在 02-04 计划中，将修改为调用 EventBus.generateSubscriptionId()
-        return self.next_subscription_id.fetchAdd(1, .monotonic);
+        // 将 event_bus 转换为 *EventBus（使用 @ptrCast 避免循环依赖）
+        const bus: *EventBus = @ptrCast(@alignCast(self.event_bus));
+        return bus.generateSubscriptionId();
     }
 
     /// 取消订阅（SUB-02 需求）
@@ -615,4 +615,62 @@ test "Node off() - 取消订阅后，该订阅不再接收消息" {
     // 验证订阅已从表中移除
     const sub = node.subscriptions.getById(sub_id);
     try std.testing.expect(sub == null);
+}
+// ==================== 任务 3 测试：修改 Node.generateSubscriptionId() 实现为调用 EventBus ====================
+
+test "Node on() - 调用 generateSubscriptionId()，返回全局唯一ID" {
+    const allocator = std.testing.allocator;
+
+    // 创建 EventBus
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    // 创建 Node（使用真正的 EventBus）
+    const node_id = try bus.create("test-node", NodeOptions.initDefault());
+    const node = bus.get(node_id);
+
+    try std.testing.expect(node != null);
+
+    var context = std.StringHashMap([]const u8).init(allocator);
+    defer context.deinit();
+
+    // 订阅主题，生成订阅ID
+    const sub_id1 = try node.?.on("sensor/temp", testCallback, context);
+
+    // 验证返回了有效的订阅ID
+    try std.testing.expect(sub_id1 >= 0);
+}
+
+test "Node on() - 多个节点创建订阅，ID 全局唯一不重复" {
+    const allocator = std.testing.allocator;
+
+    // 创建 EventBus
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    // 创建两个 Node
+    const node1_id = try bus.create("node-1", NodeOptions.initDefault());
+    const node2_id = try bus.create("node-2", NodeOptions.initDefault());
+
+    const node1 = bus.get(node1_id);
+    const node2 = bus.get(node2_id);
+
+    try std.testing.expect(node1 != null);
+    try std.testing.expect(node2 != null);
+
+    var context1 = std.StringHashMap([]const u8).init(allocator);
+    defer context1.deinit();
+
+    var context2 = std.StringHashMap([]const u8).init(allocator);
+    defer context2.deinit();
+
+    // 两个 Node 创建订阅
+    const sub_id1 = try node1.?.on("sensor/temp", testCallback, context1);
+    const sub_id2 = try node2.?.on("sensor/humidity", testCallback, context2);
+
+    // 验证返回不同的订阅ID（全局唯一）
+    try std.testing.expect(sub_id1 != sub_id2);
+
+    // 验证订阅ID是递增的
+    try std.testing.expect(sub_id2 > sub_id1);
 }
