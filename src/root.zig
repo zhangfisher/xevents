@@ -17,6 +17,13 @@ pub const Node = @import("node.zig").Node;
 // 导出 types 模块（包含 Message、SubscriptionID 等类型）
 pub const types = @import("types.zig");
 
+// 导出 ListenerItem 模块
+pub const ListenerItem = @import("Listener.zig").ListenerItem;
+
+// 导出 ListenersTree 模块
+pub const ListenersTree = @import("ListenersTree.zig").ListenersTree;
+pub const ListenerTreeNode = @import("ListenersTree.zig").ListenerTreeNode;
+
 /// This is a documentation comment to explain the `printAnotherMessage` function below.
 ///
 /// Accepting an `Io.Writer` instance is a handy way to write reusable code.

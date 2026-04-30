@@ -26,6 +26,49 @@ fn printMessage(msg: types.Message, source: []const u8) void {
     std.debug.print("  负载: {s}\n", .{msg.payload});
 }
 
+// ==================== 回调函数定义 ====================
+
+/// 显示器回调函数
+fn displayCallback(msg: types.Message) !void {
+    printMessage(msg, "显示器");
+    std.debug.print("  位置: 客厅\n", .{});
+}
+
+/// 日志回调函数
+fn loggerCallback(msg: types.Message) !void {
+    printMessage(msg, "日志系统");
+    std.debug.print("  级别: INFO\n", .{});
+}
+
+/// 处理器回调函数
+fn processorCallback(msg: types.Message) !void {
+    printMessage(msg, "处理器");
+    // 模拟处理延迟
+    sleepMs(10);
+}
+
+/// 服务端回调函数
+fn serverCallback(msg: types.Message) !void {
+    printMessage(msg, "服务端");
+    std.debug.print("  处理: Echo 服务\n", .{});
+}
+
+/// 订阅者1回调函数
+fn subscriber1Callback(msg: types.Message) !void {
+    std.debug.print("[订阅者 1] 正常处理: {s}\n", .{msg.payload});
+}
+
+/// 订阅者2回调函数（模拟失败）
+fn subscriber2Callback(msg: types.Message) !void {
+    std.debug.print("[订阅者 2] 处理失败: {s}\n", .{msg.payload});
+    return error.ProcessingFailed;
+}
+
+/// 订阅者3回调函数
+fn subscriber3Callback(msg: types.Message) !void {
+    std.debug.print("[订阅者 3] 正常处理: {s}\n", .{msg.payload});
+}
+
 // ==================== 场景 1: 传感器数据采集 ====================
 
 /// 传感器节点：定期发布温度数据
@@ -42,12 +85,12 @@ fn sensorScenario() !void {
     const options = NodeOptions.initDefault();
 
     // 创建传感器节点
-    const sensor_id = try bus.create("sensor", options);
-    const sensor = bus.get(sensor_id).?;
+    try bus.create("sensor", options);
+    const sensor = bus.get("sensor").?;
 
     // 创建显示器节点
-    const display_id = try bus.create("display", options);
-    const display = bus.get(display_id).?;
+    try bus.create("display", options);
+    const display = bus.get("display").?;
 
     // 显示器订阅传感器数据（精确匹配）
     var display_context = std.StringHashMap([]const u8).init(allocator);
@@ -56,16 +99,12 @@ fn sensorScenario() !void {
     try display_context.put("location", "客厅");
     try display_context.put("type", "温度显示器");
 
-    const display_sub = try display.on("sensor/temp", struct {
-        fn callback(msg: types.Message) !void {
-            printMessage(msg, "显示器");
-            std.debug.print("  位置: 客厅\n", .{});
-        }
-    }.callback, display_context);
+    // 订阅
+    try display.on("sensor/temp", displayCallback, display_context);
 
     // 创建日志节点
-    const logger_id = try bus.create("logger", options);
-    const logger = bus.get(logger_id).?;
+    try bus.create("logger", options);
+    const logger = bus.get("logger").?;
 
     // 日志订阅所有传感器数据（模式匹配）
     var logger_context = std.StringHashMap([]const u8).init(allocator);
@@ -74,12 +113,7 @@ fn sensorScenario() !void {
     try logger_context.put("level", "INFO");
     try logger_context.put("file", "sensor.log");
 
-    _ = try logger.on("sensor/*", struct {
-        fn callback(msg: types.Message) !void {
-            printMessage(msg, "日志系统");
-            std.debug.print("  级别: INFO\n", .{});
-        }
-    }.callback, logger_context);
+    _ = try logger.on("sensor/*", loggerCallback, logger_context);
 
     // 传感器发布温度数据
     std.debug.print("\n传感器发布温度数据...\n", .{});
@@ -88,9 +122,9 @@ fn sensorScenario() !void {
     // 等待消息投递（当前实现是同步的）
     sleepMs(100);
 
-    // 取消显示器订阅
+    // 取消显示器订阅（使用 off 方法）
     std.debug.print("\n取消显示器订阅...\n", .{});
-    _ = display.off(display_sub);
+    _ = bus.off("sensor/temp", displayCallback);
 
     // 再次发布数据（只有日志记录）
     std.debug.print("\n传感器再次发布数据...\n", .{});
@@ -113,34 +147,25 @@ fn multiSubscriberScenario() !void {
     const options = NodeOptions.initDefault();
 
     // 创建生产者节点
-    const producer_id = try bus.create("producer", options);
-    const producer = bus.get(producer_id).?;
+    try bus.create("producer", options);
+    const producer = bus.get("producer").?;
 
     // 创建多个处理器节点
-    const NodeID = u64;
-    var processor_ids: [5]NodeID = undefined;
     var i: usize = 0;
     while (i < 5) : (i += 1) {
         const name = try std.fmt.allocPrint(allocator, "processor-{}", .{i});
         defer allocator.free(name);
 
-        const id = try bus.create(name, options);
-        processor_ids[i] = id;
+        try bus.create(name, options);
 
-        const processor = bus.get(id).?;
+        const processor = bus.get(name).?;
 
         var context = std.StringHashMap([]const u8).init(allocator);
         defer context.deinit();
 
         try context.put("processor_id", name);
 
-        _ = try processor.on("data", struct {
-            fn callback(msg: types.Message) !void {
-                printMessage(msg, "处理器");
-                // 模拟处理延迟
-                sleepMs(10);
-            }
-        }.callback, context);
+        _ = try processor.on("data", processorCallback, context);
     }
 
     // 发布多条消息
@@ -172,12 +197,12 @@ fn crossNodeScenario() !void {
     const options = NodeOptions.initDefault();
 
     // 创建客户端节点
-    const client_id = try bus.create("client", options);
-    const client = bus.get(client_id).?;
+    try bus.create("client", options);
+    const client = bus.get("client").?;
 
     // 创建服务端节点
-    const server_id = try bus.create("server", options);
-    const server = bus.get(server_id).?;
+    try bus.create("server", options);
+    const server = bus.get("server").?;
 
     // 服务端订阅请求
     var server_context = std.StringHashMap([]const u8).init(allocator);
@@ -185,12 +210,7 @@ fn crossNodeScenario() !void {
 
     try server_context.put("service", "echo");
 
-    _ = try server.on("server/_send", struct {
-        fn callback(msg: types.Message) !void {
-            printMessage(msg, "服务端");
-            std.debug.print("  处理: Echo 服务\n", .{});
-        }
-    }.callback, server_context);
+    _ = try server.on("server/_send", serverCallback, server_context);
 
     // 客户端向服务端发送请求
     std.debug.print("\n客户端向服务端发送请求...\n", .{});
@@ -212,42 +232,29 @@ fn errorIsolationScenario() !void {
 
     const options = NodeOptions.initDefault();
 
-    const producer_id = try bus.create("producer", options);
-    const producer = bus.get(producer_id).?;
+    try bus.create("producer", options);
+    const producer = bus.get("producer").?;
 
-    const consumer_id = try bus.create("consumer", options);
-    const consumer = bus.get(consumer_id).?;
+    try bus.create("consumer", options);
+    const consumer = bus.get("consumer").?;
 
     // 订阅者 1: 正常处理
     var context1 = std.StringHashMap([]const u8).init(allocator);
     defer context1.deinit();
 
-    _ = try consumer.on("data", struct {
-        fn callback(msg: types.Message) !void {
-            std.debug.print("[订阅者 1] 正常处理: {s}\n", .{msg.payload});
-        }
-    }.callback, context1);
+    _ = try consumer.on("data", subscriber1Callback, context1);
 
     // 订阅者 2: 模拟失败
     var context2 = std.StringHashMap([]const u8).init(allocator);
     defer context2.deinit();
 
-    _ = try consumer.on("data", struct {
-        fn callback(msg: types.Message) !void {
-            std.debug.print("[订阅者 2] 处理失败: {s}\n", .{msg.payload});
-            return error.ProcessingFailed;
-        }
-    }.callback, context2);
+    _ = try consumer.on("data", subscriber2Callback, context2);
 
     // 订阅者 3: 正常处理
     var context3 = std.StringHashMap([]const u8).init(allocator);
     defer context3.deinit();
 
-    _ = try consumer.on("data", struct {
-        fn callback(msg: types.Message) !void {
-            std.debug.print("[订阅者 3] 正常处理: {s}\n", .{msg.payload});
-        }
-    }.callback, context3);
+    _ = try consumer.on("data", subscriber3Callback, context3);
 
     std.debug.print("\n发布消息（订阅者 2 会失败）...\n", .{});
     try producer.post("data", "测试消息", false);

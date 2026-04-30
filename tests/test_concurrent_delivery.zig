@@ -25,8 +25,8 @@ test "并发投递 - 多个线程同时post消息" {
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
 
-    const node_id = try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get(node_id);
+    try bus.create("test-node", NodeOptions.initDefault());
+    const node = bus.get("test-node");
     try std.testing.expect(node != null);
 
     var context = std.StringHashMap([]const u8).init(allocator);
@@ -69,8 +69,8 @@ test "并发投递 - 多个线程同时emit消息" {
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
 
-    const node_id = try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get(node_id);
+    try bus.create("test-node", NodeOptions.initDefault());
+    const node = bus.get("test-node");
     try std.testing.expect(node != null);
 
     var context = std.StringHashMap([]const u8).init(allocator);
@@ -113,8 +113,8 @@ test "并发投递 - 错误隔离不导致崩溃" {
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
 
-    const node_id = try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get(node_id);
+    try bus.create("test-node", NodeOptions.initDefault());
+    const node = bus.get("test-node");
     try std.testing.expect(node != null);
 
     var context1 = std.StringHashMap([]const u8).init(allocator);
@@ -164,13 +164,13 @@ test "并发投递 - send跨节点通信" {
     defer bus.deinit();
 
     // 创建多个节点
-    const node1_id = try bus.create("node-1", NodeOptions.initDefault());
-    const node2_id = try bus.create("node-2", NodeOptions.initDefault());
-    const node3_id = try bus.create("node-3", NodeOptions.initDefault());
+    try bus.create("node-1", NodeOptions.initDefault());
+    try bus.create("node-2", NodeOptions.initDefault());
+    try bus.create("node-3", NodeOptions.initDefault());
 
-    const node1 = bus.get(node1_id);
-    const node2 = bus.get(node2_id);
-    const node3 = bus.get(node3_id);
+    const node1 = bus.get("node-1");
+    const node2 = bus.get("node-2");
+    const node3 = bus.get("node-3");
 
     try std.testing.expect(node1 != null);
     try std.testing.expect(node2 != null);

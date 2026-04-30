@@ -21,8 +21,8 @@ test "消息投递 - post() 异步发布立即返回" {
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
 
-    const node_id = try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get(node_id);
+    try bus.create("test-node", NodeOptions.initDefault());
+    const node = bus.get("test-node");
     try std.testing.expect(node != null);
 
     var context = std.StringHashMap([]const u8).init(allocator);
@@ -46,8 +46,8 @@ test "消息投递 - emit() 同步发布等待完成" {
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
 
-    const node_id = try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get(node_id);
+    try bus.create("test-node", NodeOptions.initDefault());
+    const node = bus.get("test-node");
     try std.testing.expect(node != null);
 
     var context = std.StringHashMap([]const u8).init(allocator);
@@ -71,11 +71,11 @@ test "消息投递 - send() 跨节点发送" {
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
 
-    const node1_id = try bus.create("node-1", NodeOptions.initDefault());
-    const node2_id = try bus.create("node-2", NodeOptions.initDefault());
+    try bus.create("node-1", NodeOptions.initDefault());
+    try bus.create("node-2", NodeOptions.initDefault());
 
-    const node1 = bus.get(node1_id);
-    const node2 = bus.get(node2_id);
+    const node1 = bus.get("node-1");
+    const node2 = bus.get("node-2");
 
     try std.testing.expect(node1 != null);
     try std.testing.expect(node2 != null);
@@ -102,8 +102,8 @@ test "消息投递 - 多订阅者并发接收" {
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
 
-    const node_id = try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get(node_id);
+    try bus.create("test-node", NodeOptions.initDefault());
+    const node = bus.get("test-node");
     try std.testing.expect(node != null);
 
     var context1 = std.StringHashMap([]const u8).init(allocator);
@@ -132,8 +132,8 @@ test "消息投递 - 单个订阅者错误不影响其他订阅者" {
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
 
-    const node_id = try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get(node_id);
+    try bus.create("test-node", NodeOptions.initDefault());
+    const node = bus.get("test-node");
     try std.testing.expect(node != null);
 
     var context1 = std.StringHashMap([]const u8).init(allocator);
@@ -174,8 +174,8 @@ test "消息投递 - 无订阅者时直接返回" {
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
 
-    const node_id = try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get(node_id);
+    try bus.create("test-node", NodeOptions.initDefault());
+    const node = bus.get("test-node");
     try std.testing.expect(node != null);
 
     // post() 到没有订阅者的主题
@@ -190,8 +190,8 @@ test "消息投递 - Node非Active状态返回错误" {
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
 
-    const node_id = try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get(node_id);
+    try bus.create("test-node", NodeOptions.initDefault());
+    const node = bus.get("test-node");
     try std.testing.expect(node != null);
 
     // 关闭节点

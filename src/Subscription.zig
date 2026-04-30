@@ -21,7 +21,7 @@ pub const Subscription = struct {
     /// 主题模式（精确匹配时为完整主题，模式匹配时包含通配符）
     topic_pattern: []const u8,
     /// 订阅回调函数（实现决策 D-05）
-    callback: types.SubscriptionCallback,
+    callback: types.Listener,
     /// 订阅上下文（实现决策 D-06）
     context: std.StringHashMap([]const u8),
     /// 所属 Node 名称
@@ -30,14 +30,7 @@ pub const Subscription = struct {
     allocator: std.mem.Allocator,
 
     /// 初始化订阅
-    pub fn init(
-        allocator: std.mem.Allocator,
-        sub_id: types.SubscriptionID,
-        pattern: []const u8,
-        cb: types.SubscriptionCallback,
-        ctx: std.StringHashMap([]const u8),
-        node_name: []const u8
-    ) !Subscription {
+    pub fn init(allocator: std.mem.Allocator, sub_id: types.SubscriptionID, pattern: []const u8, cb: types.Listener, ctx: std.StringHashMap([]const u8), node_name: []const u8) !Subscription {
         // 复制 topic_pattern 字符串
         const pattern_copy = try allocator.dupe(u8, pattern);
         errdefer allocator.free(pattern_copy);
@@ -130,14 +123,7 @@ test "Subscription 初始化 - 精确匹配订阅" {
     defer context.deinit();
 
     // 创建订阅
-    var sub = try Subscription.init(
-        allocator,
-        1,
-        "sensor/temp",
-        emptyCallback,
-        context,
-        "sensor-node"
-    );
+    var sub = try Subscription.init(allocator, 1, "sensor/temp", emptyCallback, context, "sensor-node");
     defer sub.deinit();
 
     // 验证字段
@@ -154,14 +140,7 @@ test "Subscription 初始化 - 模式匹配订阅" {
     defer context.deinit();
 
     // 创建模式匹配订阅
-    var sub = try Subscription.init(
-        allocator,
-        2,
-        "sensor/*",
-        emptyCallback,
-        context,
-        "sensor-node"
-    );
+    var sub = try Subscription.init(allocator, 2, "sensor/*", emptyCallback, context, "sensor-node");
     defer sub.deinit();
 
     // 验证类型
@@ -176,14 +155,7 @@ test "Subscription 初始化 - 双通配符订阅" {
     defer context.deinit();
 
     // 创建双通配符订阅
-    var sub = try Subscription.init(
-        allocator,
-        3,
-        "log/**",
-        emptyCallback,
-        context,
-        "logger-node"
-    );
+    var sub = try Subscription.init(allocator, 3, "log/**", emptyCallback, context, "logger-node");
     defer sub.deinit();
 
     // 验证类型
@@ -200,14 +172,7 @@ test "Subscription 资源清理" {
     try context.put("type", "温度显示器");
 
     // 创建订阅
-    var sub = try Subscription.init(
-        allocator,
-        1,
-        "sensor/temp",
-        emptyCallback,
-        context,
-        "sensor-node"
-    );
+    var sub = try Subscription.init(allocator, 1, "sensor/temp", emptyCallback, context, "sensor-node");
 
     // 验证字符串已复制（原始字符串仍在）
     try std.testing.expectEqualStrings("客厅", context.get("location").?);
@@ -225,14 +190,7 @@ test "Subscription 上下文传递" {
     try context.put("key1", "value1");
     try context.put("key2", "value2");
 
-    var sub = try Subscription.init(
-        allocator,
-        1,
-        "test/topic",
-        emptyCallback,
-        context,
-        "test-node"
-    );
+    var sub = try Subscription.init(allocator, 1, "test/topic", emptyCallback, context, "test-node");
     defer sub.deinit();
 
     // 验证上下文正确传递

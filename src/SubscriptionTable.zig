@@ -36,20 +36,20 @@ pub const NodeSubscriptionTable = struct {
 
     /// 释放资源
     pub fn deinit(self: *NodeSubscriptionTable) void {
-        // 释放 by_id 中的所有 Subscription
+        // 释放 by_id 中的所有 Subscription（这会释放 topic_pattern）
         var iter = self.by_id.iterator();
         while (iter.next()) |entry| {
             entry.value_ptr.*.deinit();
         }
         self.by_id.deinit();
 
-        // 释放 by_topic 中的所有 ArrayList
+        // 释放 by_topic 中的所有 ArrayList（不释放键，因为 Subscription.deinit() 已经释放了 topic_pattern）
         var topic_iter = self.by_topic.iterator();
         while (topic_iter.next()) |entry| {
             // ArrayList 的 deinit 现在需要分配器参数
             entry.value_ptr.*.deinit(self.allocator);
-            // 释放主题字符串键
-            self.allocator.free(entry.key_ptr.*);
+            // 注意：不释放 entry.key_ptr.*，因为 Subscription.deinit() 已经释放了 topic_pattern
+            // 而 topic_pattern 就是 entry.key_ptr.*
         }
         self.by_topic.deinit();
 
@@ -229,6 +229,31 @@ pub const NodeSubscriptionTable = struct {
         }
         self.by_topic.clearRetainingCapacity();
     }
+
+    /// 删除指定节点的所有订阅
+    pub fn removeByNodeName(self: *NodeSubscriptionTable, node_name: []const u8) void {
+        // 获取互斥锁
+        while (!self.mutex.tryLock()) {
+            std.atomic.spinLoopHint();
+        }
+        defer self.mutex.unlock();
+
+        // 收集需要删除的订阅ID
+        var to_remove = std.ArrayList(types.SubscriptionID).init(self.allocator);
+        defer to_remove.deinit(self.allocator);
+
+        var iter = self.by_id.iterator();
+        while (iter.next()) |entry| {
+            if (std.mem.eql(u8, entry.value_ptr.*.node_name, node_name)) {
+                to_remove.append(entry.key_ptr.*) catch continue;
+            }
+        }
+
+        // 逐个删除
+        for (to_remove.items) |sub_id| {
+            _ = self.remove(sub_id);
+        }
+    }
 };
 
 // ==================== 测试辅助函数 ====================
@@ -261,14 +286,7 @@ test "NodeSubscriptionTable 添加精确匹配订阅" {
     defer context.deinit();
 
     // 创建订阅
-    var sub = try Subscription.init(
-        allocator,
-        1,
-        "sensor/temp",
-        emptyCallback,
-        context,
-        "sensor-node"
-    );
+    var sub = try Subscription.init(allocator, 1, "sensor/temp", emptyCallback, context, "sensor-node");
     defer sub.deinit();
 
     // 添加订阅
@@ -289,14 +307,7 @@ test "NodeSubscriptionTable 添加模式匹配订阅" {
     defer context.deinit();
 
     // 创建模式匹配订阅
-    var sub = try Subscription.init(
-        allocator,
-        1,
-        "sensor/*",
-        emptyCallback,
-        context,
-        "sensor-node"
-    );
+    var sub = try Subscription.init(allocator, 1, "sensor/*", emptyCallback, context, "sensor-node");
     defer sub.deinit();
 
     try table.add(sub);
@@ -313,14 +324,7 @@ test "NodeSubscriptionTable 通过ID查询订阅" {
     var context = std.StringHashMap([]const u8).init(allocator);
     defer context.deinit();
 
-    var sub = try Subscription.init(
-        allocator,
-        1,
-        "sensor/temp",
-        emptyCallback,
-        context,
-        "sensor-node"
-    );
+    var sub = try Subscription.init(allocator, 1, "sensor/temp", emptyCallback, context, "sensor-node");
     defer sub.deinit();
 
     try table.add(sub);
@@ -340,14 +344,7 @@ test "NodeSubscriptionTable 删除订阅" {
     var context = std.StringHashMap([]const u8).init(allocator);
     defer context.deinit();
 
-    var sub = try Subscription.init(
-        allocator,
-        1,
-        "sensor/temp",
-        emptyCallback,
-        context,
-        "sensor-node"
-    );
+    var sub = try Subscription.init(allocator, 1, "sensor/temp", emptyCallback, context, "sensor-node");
     defer sub.deinit();
 
     try table.add(sub);
@@ -381,14 +378,7 @@ test "NodeSubscriptionTable 通过主题查询精确匹配" {
     var context = std.StringHashMap([]const u8).init(allocator);
     defer context.deinit();
 
-    var sub = try Subscription.init(
-        allocator,
-        1,
-        "sensor/temp",
-        emptyCallback,
-        context,
-        "sensor-node"
-    );
+    var sub = try Subscription.init(allocator, 1, "sensor/temp", emptyCallback, context, "sensor-node");
     defer sub.deinit();
 
     try table.add(sub);
@@ -397,7 +387,8 @@ test "NodeSubscriptionTable 通过主题查询精确匹配" {
     var results = try table.getByTopic("sensor/temp");
     defer {
         for (results.items) |*r| {
-            const r_copy = r; r_copy.deinit();
+            const r_copy = r;
+            r_copy.deinit();
         }
         results.deinit(allocator);
     }
@@ -432,7 +423,8 @@ test "NodeSubscriptionTable 通过主题查询模式匹配" {
     var results = try table.getByTopic("sensor/temp");
     defer {
         for (results.items) |*r| {
-            const r_copy = r; r_copy.deinit();
+            const r_copy = r;
+            r_copy.deinit();
         }
         results.deinit(allocator);
     }
@@ -495,14 +487,7 @@ test "NodeSubscriptionTable 并发添加订阅" {
                         context.deinit();
                     }
 
-                    var sub = Subscription.init(
-                        std.testing.allocator,
-                        start_id + j,
-                        "test/topic",
-                        emptyCallback,
-                        context,
-                        "test-node"
-                    ) catch |err| {
+                    var sub = Subscription.init(std.testing.allocator, start_id + j, "test/topic", emptyCallback, context, "test-node") catch |err| {
                         std.debug.print("添加订阅错误: {}\n", .{err});
                         return;
                     };

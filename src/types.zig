@@ -115,7 +115,7 @@ pub const Message = struct {
 
 /// 订阅者回调类型 (实现决策 D-13)
 /// 回调函数可以返回错误，但错误会被捕获而不影响其他订阅者
-pub const SubscriptionCallback = *const fn (Message) anyerror!void;
+pub const Listener = *const fn (Message) anyerror!void;
 
 /// 错误回调类型 (实现决策 D-13)
 pub const ErrorCallback = *const fn (anyerror, SubscriptionID, Message) void;

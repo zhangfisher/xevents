@@ -11,13 +11,10 @@ test "EventBus 创建 node" {
 
     // 创建 node
     const options = NodeOptions.initDefault();
-    const node_id = try bus.create("test-node", options);
+    try bus.create("test-node", options);
 
-    // 验证 ID 有效
-    try std.testing.expectEqual(@as(u64, 1), node_id);
-
-    // 验证 node 可以通过 ID 获取
-    const node = bus.get(node_id);
+    // 验证 node 可以通过名称获取
+    const node = bus.get("test-node");
     try std.testing.expect(node != null);
     try std.testing.expectEqualStrings("test-node", node.?.getName());
 }
@@ -37,7 +34,7 @@ test "EventBus 创建 node - 重复名称错误" {
     try std.testing.expectError(error.DuplicateName, result);
 }
 
-test "EventBus 通过 ID 获取 node" {
+test "EventBus 通过名称获取 node" {
     const allocator = std.testing.allocator;
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
@@ -45,13 +42,12 @@ test "EventBus 通过 ID 获取 node" {
     const options = NodeOptions.initDefault();
 
     // 创建 node
-    const node_id = try bus.create("sensor-001", options);
+    try bus.create("sensor-001", options);
 
-    // 通过 ID 获取
-    const node = bus.get(node_id);
+    // 通过名称获取
+    const node = bus.get("sensor-001");
     try std.testing.expect(node != null);
     try std.testing.expectEqualStrings("sensor-001", node.?.getName());
-    try std.testing.expectEqual(node_id, node.?.getId());
 }
 
 test "EventBus 获取不存在的 node" {
@@ -59,8 +55,8 @@ test "EventBus 获取不存在的 node" {
     var bus = try EventBus.init(allocator);
     defer bus.deinit();
 
-    // 获取不存在的 ID
-    const node = bus.get(999);
+    // 获取不存在的名称
+    const node = bus.get("nonexistent");
     try std.testing.expect(node == null);
 }
 
@@ -72,17 +68,17 @@ test "EventBus 销毁 node" {
     const options = NodeOptions.initDefault();
 
     // 创建 node
-    const node_id = try bus.create("test-node", options);
+    try bus.create("test-node", options);
 
     // 验证 node 存在
-    const node_before = bus.get(node_id);
+    const node_before = bus.get("test-node");
     try std.testing.expect(node_before != null);
 
     // 销毁 node
-    try bus.destroyNode(node_id);
+    try bus.destroyNode("test-node");
 
     // 验证 node 已被移除
-    const node_after = bus.get(node_id);
+    const node_after = bus.get("test-node");
     try std.testing.expect(node_after == null);
 }
 
@@ -207,18 +203,18 @@ test "EventBus node 状态转换" {
     const options = NodeOptions.initDefault();
 
     // 创建 node
-    const node_id = try bus.create("test-node", options);
-    const node = bus.get(node_id);
+    try bus.create("test-node", options);
+    const node = bus.get("test-node");
     try std.testing.expect(node != null);
 
     // 验证初始状态为 Active
     try std.testing.expectEqual(@as(usize, 0), @intFromEnum(node.?.getState()));
 
     // 销毁 node 会触发状态转换
-    try bus.destroyNode(node_id);
+    try bus.destroyNode("test-node");
 
     // 验证 node 已被移除
-    const node_after = bus.get(node_id);
+    const node_after = bus.get("test-node");
     try std.testing.expect(node_after == null);
 }
 
@@ -261,4 +257,315 @@ test "EventBus node 名称长度限制" {
 
     const result = bus.create(long_name.items, options);
     try std.testing.expectError(error.NameTooLong, result);
+}
+
+// ==================== Phase 2 单元测试：全局订阅ID生成器 ====================
+
+test "EventBus 初始化 - next_subscription_id 为 1" {
+    const allocator = std.testing.allocator;
+
+    // 创建 EventBus
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    // 验证 next_subscription_id 初始化为 1（通过多次调用 generateSubscriptionId() 验证）
+    const id1 = bus.generateSubscriptionId();
+    const id2 = bus.generateSubscriptionId();
+
+    // 第一个ID应该是1，第二个ID应该是2
+    try std.testing.expectEqual(@as(u64, 1), id1);
+    try std.testing.expectEqual(@as(u64, 2), id2);
+}
+
+test "EventBus generateSubscriptionId() - 多次调用返回递增的ID" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    // 生成100个订阅ID
+    var i: usize = 0;
+    while (i < 100) : (i += 1) {
+        const id = bus.generateSubscriptionId();
+        try std.testing.expectEqual(@as(u64, i + 1), id);
+    }
+}
+
+test "EventBus generateSubscriptionId() - 多线程并发调用返回唯一ID" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    const num_threads: usize = 10;
+    const ids_per_thread: usize = 100;
+    var threads: [num_threads]std.Thread = undefined;
+
+    // 使用固定大小的数组存储生成的ID
+    var all_ids: [num_threads * ids_per_thread]u64 = undefined;
+    var index: std.atomic.Value(usize) = std.atomic.Value(usize).init(0);
+
+    // 启动多个线程同时生成订阅ID
+    var i: usize = 0;
+    while (i < num_threads) : (i += 1) {
+        threads[i] = try std.Thread.spawn(.{}, struct {
+            fn generateIds(b: *EventBus, count: usize, ids: []u64, idx: *std.atomic.Value(usize)) !void {
+                var j: usize = 0;
+                while (j < count) : (j += 1) {
+                    const id = b.generateSubscriptionId();
+
+                    // 原子地获取下一个索引位置
+                    const pos = idx.fetchAdd(1, .monotonic);
+                    ids[pos] = id;
+                }
+            }
+        }.generateIds, .{ &bus, ids_per_thread, &all_ids, &index });
+    }
+
+    // 等待所有线程完成
+    for (threads) |t| t.join();
+
+    // 验证生成了正确数量的ID
+    try std.testing.expectEqual(num_threads * ids_per_thread, index.load(.monotonic));
+
+    // 验证所有ID都是唯一的（使用HashSet）
+    var id_set = std.AutoHashMap(u64, void).init(allocator);
+    defer id_set.deinit();
+
+    for (&all_ids) |id| {
+        // 尝试插入ID，如果已存在则失败
+        const result = try id_set.getOrPut(id);
+        try std.testing.expect(false == result.found_existing); // ID不应该重复
+    }
+
+    // 验证ID范围正确（1 到 num_threads * ids_per_thread）
+    try std.testing.expectEqual(@as(usize, num_threads * ids_per_thread), id_set.count());
+}
+
+// ==================== 任务 2 测试：修改 create() 方法，传递 EventBus 引用给 Node ====================
+
+test "EventBus create() - 传递 EventBus 引用给 Node" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    const options = NodeOptions.initDefault();
+
+    // 创建 Node
+    try bus.create("test-node", options);
+
+    // 获取 Node
+    const node = bus.get("test-node");
+    try std.testing.expect(node != null);
+
+    // 验证 Node 的 event_bus 字段正确指向 EventBus
+    // 通过检查 Node 可以调用 generateSubscriptionId() 验证
+    // (这里我们间接验证：Node 的 event_bus 指针不为空)
+    try std.testing.expect(@intFromPtr(node.?.event_bus) != 0);
+}
+
+test "EventBus create() - Node 可以通过 event_bus 引用调用 generateSubscriptionId()" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    const options = NodeOptions.initDefault();
+
+    // 创建多个 Node
+    try bus.create("node-1", options);
+    try bus.create("node-2", options);
+
+    // 获取 Node
+    const node1 = bus.get("node-1");
+    const node2 = bus.get("node-2");
+
+    try std.testing.expect(node1 != null);
+    try std.testing.expect(node2 != null);
+
+    // 验证 Node 的 event_bus 字段正确指向 EventBus
+    // 两个 Node 的 event_bus 应该指向同一个 EventBus 实例
+    const ptr1 = @intFromPtr(node1.?.event_bus);
+    const ptr2 = @intFromPtr(node2.?.event_bus);
+    const bus_ptr = @intFromPtr(&bus);
+    try std.testing.expectEqual(ptr1, ptr2);
+    try std.testing.expectEqual(ptr1, bus_ptr);
+}
+
+// ==================== 任务 3 测试：EventBus.off() 方法 ====================
+
+test "EventBus off() - 成功退订" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    // 创建回调函数
+    const callback = struct {
+        fn handler(msg: *const @import("../src/Message.zig").Message) void {
+            _ = msg;
+            // 这里无法直接修改外部变量，仅用于测试
+        }
+    }.handler;
+
+    // 订阅
+    const options = NodeOptions.initDefault();
+    try bus.create("test-node", options);
+    const node = bus.get("test-node");
+    try std.testing.expect(node != null);
+
+    _ = try node.?.on("test/topic", callback, .{}, 0, "test-tag");
+
+    // 验证订阅存在
+    var matched = try bus.listeners_tree.root.getMatchingListeners("test/topic", allocator);
+    defer matched.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 1), matched.items.len);
+
+    // 退订
+    const result = bus.off("test/topic", callback);
+    try std.testing.expectEqual(true, result);
+
+    // 验证订阅已移除
+    var matched2 = try bus.listeners_tree.root.getMatchingListeners("test/topic", allocator);
+    defer matched2.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 0), matched2.items.len);
+}
+
+test "EventBus off() - 退订不存在的订阅返回 false" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    const callback = struct {
+        fn handler(msg: *const @import("../src/Message.zig").Message) void {
+            _ = msg;
+        }
+    }.handler;
+
+    // 尝试退订不存在的订阅
+    const result = bus.off("nonexistent/topic", callback);
+    try std.testing.expectEqual(false, result);
+}
+
+test "EventBus off() - 多个相同主题的订阅，只退订匹配的回调" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    const callback1 = struct {
+        fn handler(msg: *const @import("../src/Message.zig").Message) void {
+            _ = msg;
+        }
+    }.handler;
+
+    const callback2 = struct {
+        fn handler(msg: *const @import("../src/Message.zig").Message) void {
+            _ = msg;
+        }
+    }.handler;
+
+    // 创建 node
+    const options = NodeOptions.initDefault();
+    try bus.create("test-node", options);
+    const node = bus.get("test-node");
+    try std.testing.expect(node != null);
+
+    // 订阅两个不同的回调
+    _ = try node.?.on("test/topic", callback1, .{}, 0, "tag1");
+    _ = try node.?.on("test/topic", callback2, .{}, 0, "tag2");
+
+    // 验证有两个订阅
+    var matched = try bus.listeners_tree.root.getMatchingListeners("test/topic", allocator);
+    defer matched.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 2), matched.items.len);
+
+    // 退订 callback1
+    const result = bus.off("test/topic", callback1);
+    try std.testing.expectEqual(true, result);
+
+    // 验证只剩下一个订阅
+    var matched2 = try bus.listeners_tree.root.getMatchingListeners("test/topic", allocator);
+    defer matched2.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 1), matched2.items.len);
+}
+
+// ==================== 任务 4 测试：EventBus.on() 和 once() 方法 ====================
+
+test "EventBus on() - 简化订阅" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    const callback = struct {
+        fn handler(msg: *const @import("../src/Message.zig").Message) void {
+            _ = msg;
+        }
+    }.handler;
+
+    // 使用简化的 on() 方法订阅
+    try bus.on("test/topic", callback);
+
+    // 验证订阅存在
+    var matched = try bus.listeners_tree.root.getMatchingListeners("test/topic", allocator);
+    defer matched.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 1), matched.items.len);
+
+    // 验证监听器的 max_executions 为 0（无限制）
+    try std.testing.expectEqual(@as(u16, 0), matched.items[0].*.max_executions);
+}
+
+test "EventBus once() - 订阅一次" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    const callback = struct {
+        fn handler(msg: *const @import("../src/Message.zig").Message) void {
+            _ = msg;
+        }
+    }.handler;
+
+    // 使用 once() 方法订阅
+    try bus.once("test/topic", callback);
+
+    // 验证订阅存在
+    var matched = try bus.listeners_tree.root.getMatchingListeners("test/topic", allocator);
+    defer matched.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 1), matched.items.len);
+
+    // 验证监听器的 max_executions 为 1（只执行一次）
+    try std.testing.expectEqual(@as(u16, 1), matched.items[0].*.max_executions);
+}
+
+test "EventBus subscribe() - 完整订阅" {
+    const allocator = std.testing.allocator;
+
+    var bus = try EventBus.init(allocator);
+    defer bus.deinit();
+
+    const callback = struct {
+        fn handler(msg: *const @import("../src/Message.zig").Message) void {
+            _ = msg;
+        }
+    }.handler;
+
+    // 使用完整的 subscribe() 方法订阅
+    var context = std.StringHashMap([]const u8).init(allocator);
+    defer context.deinit();
+
+    try bus.subscribe("test/topic", callback, 5, "my-tag", context);
+
+    // 验证订阅存在
+    var matched = try bus.listeners_tree.root.getMatchingListeners("test/topic", allocator);
+    defer matched.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 1), matched.items.len);
+
+    // 验证监听器的属性
+    try std.testing.expectEqual(@as(u16, 5), matched.items[0].*.max_executions);
+    try std.testing.expectEqualStrings("my-tag", matched.items[0].*.tag.?);
 }

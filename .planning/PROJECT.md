@@ -2,7 +2,7 @@
 
 ## What This Is
 
-使用 Zig 0.16 的最新异步 API（std.Io.Group、std.Io.async、std.Io.concurrent）开发的多线程消息总线库。提供类似 Go channel 的通信机制，支持发布订阅模式和 node 间异步通信，适用于应用内事件系统、分布式通信和实时数据处理场景。
+使用 Zig 0.16 的最新异步 API（std.Io.Group、std.Io.async、std.Io.concurrent）开发的多线程消息总线库。支持发布订阅模式和 node 间异步通信，适用于应用内事件系统、分布式通信和实时数据处理场景。
 
 ## Core Value 
 
@@ -17,7 +17,7 @@
 ### Active
 
 - [ ] EventBus 统一管理所有 node（创建、获取、销毁）
-- [ ] 每个 node 具有唯一 ID 和名称
+- [ ] 每个 node 具有唯一 名称
 - [ ] node 配置参数（缓冲区大小、缓冲策略等）
 - [ ] 统一消息结构 {type: string, payload: []u8, meta: 强类型结构体}
 - [ ] node.post(type, payload,retain) - 异步发布到缓冲区，立即返回
@@ -49,8 +49,7 @@
 - Zig 0.16 引入了新的异步 I/O 框架（std.Io），包括 Group（任务管理）、async（异步操作）和 concurrent（并发执行）
 - 需要充分利用这些新 API 实现高效的并发消息传递
 
-**设计灵感**：
-- Go node 的 CSP（通信顺序进程）模型
+**设计灵感**： 
 - Node.js EventEmitter 的发布订阅模式
 - 零拷贝设计减少内存分配和复制开销
 

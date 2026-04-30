@@ -1,0 +1,37 @@
+╔════════════════════════════════════════╗
+║   xevents 发布订阅功能演示示例          ║
+╚════════════════════════════════════════╝
+
+=== 场景 1: 传感器数据采集 ===
+
+传感器发布温度数据...
+Segmentation fault at address 0x244d29a0000
+C:\Program Files\zig\lib\compiler_rt.zig:684:14: 0x7ff6d0e97500 in memset (compiler_rt.lib)
+            d[0] = c;
+             ^
+C:\Program Files\zig\lib\std\mem\Allocator.zig:448:5: 0x7ff6d0dd6117 in free__anon_19789 (pubsub_demo_zcu.obj)
+    @memset(bytes, undefined);
+    ^
+E:\Work\Code\zig\xevents\src\ListenersTree.zig:121:31: 0x7ff6d0e8037b in getMatchingListeners (pubsub_demo_zcu.obj)
+                allocator.free(seg);
+                              ^
+E:\Work\Code\zig\xevents\src\eventBus.zig:189:76: 0x7ff6d0e80731 in post (pubsub_demo_zcu.obj)
+        const listeners = try self.listeners_tree.root.getMatchingListeners(full_type, self.allocator);
+                                                                           ^
+E:\Work\Code\zig\xevents\src\node.zig:162:24: 0x7ff6d0e80d54 in post (pubsub_demo_zcu.obj)
+        return bus.post(full_topic, payload, retain);
+                       ^
+E:\Work\Code\zig\xevents\examples\pubsub_demo.zig:86:20: 0x7ff6d0e81518 in sensorScenario (pubsub_demo_zcu.obj)
+    try sensor.post("temp", "25.5°C", false);
+                   ^
+E:\Work\Code\zig\xevents\examples\pubsub_demo.zig:264:23: 0x7ff6d0e831ad in main (pubsub_demo_zcu.obj)
+    try sensorScenario();
+                      ^
+C:\Program Files\zig\lib\std\start.zig:698: 0x7ff6d0e83384 in callMain (pubsub_demo_zcu.obj)
+    if (fn_info.params.len == 0) return wrapMain(root.main());
+
+C:\Program Files\zig\lib\std\start.zig:485:17: 0x7ff6d0e83384 in WinStartup (pubsub_demo_zcu.obj)
+        callMain(std.os.windows.peb().ProcessParameters.CommandLine.slice(), .global),
+                ^
+???:?:?: 0x7ffa7d2e7033 in ??? (KERNEL32.DLL)
+???:?:?: 0x7ffa7e882650 in ??? (ntdll.dll)

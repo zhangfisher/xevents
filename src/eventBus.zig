@@ -1,9 +1,10 @@
 //! EventBus 核心功能实现
 const std = @import("std");
 const Node = @import("node.zig").Node;
-const NodeID = u64; // Node ID 类型（与 Node.zig 中的定义保持一致）
 const NodeOptions = @import("NodeOptions.zig").NodeOptions;
 const types = @import("types.zig");
+const ListenersTree = @import("ListenersTree.zig").ListenersTree;
+const ListenerItem = @import("Listener.zig").ListenerItem;
 
 /// EventBus 错误类型
 pub const EventBusError = error{
@@ -16,27 +17,29 @@ pub const EventBusError = error{
 
 /// EventBus 结构体（CHAN-01 需求）
 pub const EventBus = struct {
-    nodes: std.AutoHashMap(NodeID, *Node),     // ID → Node 映射
-    name_map: std.StringHashMap(NodeID),   // name → ID 映射（用于快速名称查找）
-    next_id: std.atomic.Value(NodeID),     // 下一个可用的 Node ID
-    next_subscription_id: std.atomic.Value(u64), // 订阅 ID 计数器（Phase 2 新增，实现决策 D-03）
-    mutex: std.atomic.Mutex,               // 保护共享状态
+    nodes: std.StringHashMap(*Node), // name → Node 映射
+    mutex: std.atomic.Mutex, // 保护共享状态
     allocator: std.mem.Allocator,
+
+    // 全局监听器树（替代 NodeSubscriptionTable）
+    listeners_tree: *ListenersTree,
 
     /// 初始化 EventBus
     pub fn init(allocator: std.mem.Allocator) !EventBus {
+        // 创建全局监听器树
+        const tree = try allocator.create(ListenersTree);
+        tree.* = try ListenersTree.init(allocator);
+
         return EventBus{
-            .nodes = std.AutoHashMap(NodeID, *Node).init(allocator),
-            .name_map = std.StringHashMap(NodeID).init(allocator),
-            .next_id = std.atomic.Value(NodeID).init(1), // 从 1 开始，0 保留
-            .next_subscription_id = std.atomic.Value(u64).init(1), // 订阅 ID 从 1 开始（Phase 2 新增）
+            .nodes = std.StringHashMap(*Node).init(allocator),
             .mutex = .unlocked,
             .allocator = allocator,
+            .listeners_tree = tree,
         };
     }
 
     /// 创建 node（CHAN-01 需求，D-09, D-10）
-    pub fn create(self: *EventBus, name: []const u8, options: NodeOptions) !NodeID {
+    pub fn create(self: *EventBus, name: []const u8, options: NodeOptions) !void {
         // 验证名称非空
         if (name.len == 0) {
             return error.InvalidName;
@@ -54,7 +57,7 @@ pub const EventBus = struct {
         defer self.mutex.unlock();
 
         // 检查名称是否已存在
-        if (self.name_map.get(name)) |_| {
+        if (self.nodes.get(name)) |_| {
             return error.DuplicateName;
         }
 
@@ -63,44 +66,27 @@ pub const EventBus = struct {
             return error.TooManyNodes;
         }
 
-        // 生成新的 ID
-        const id = self.next_id.fetchAdd(1, .monotonic);
-
         // 创建 Node，传递 EventBus 引用（Phase 2 新增）
         const node = try self.allocator.create(Node);
-        node.* = try Node.init(self.allocator, id, name, options, self);
+        node.* = try Node.init(self.allocator, name, options, self);
 
         // 添加到映射表
-        try self.nodes.put(id, node);
-        try self.name_map.put(name, id);
-
-        return id;
+        try self.nodes.put(name, node);
     }
 
-    /// 通过 ID 获取 node（CHAN-02 需求）
-    pub fn get(self: *EventBus, id: NodeID) ?*Node {
+    /// 通过名称获取 node（CHAN-02 需求）
+    pub fn get(self: *EventBus, name: []const u8) ?*Node {
         // 获取互斥锁
         while (!self.mutex.tryLock()) {
             std.atomic.spinLoopHint();
         }
         defer self.mutex.unlock();
 
-        return self.nodes.get(id);
-    }
-
-    /// 通过名称获取 node ID（辅助方法）
-    pub fn getIdByName(self: *EventBus, name: []const u8) ?NodeID {
-        // 获取互斥锁
-        while (!self.mutex.tryLock()) {
-            std.atomic.spinLoopHint();
-        }
-        defer self.mutex.unlock();
-
-        return self.name_map.get(name);
+        return self.nodes.get(name);
     }
 
     /// 销毁 node（CHAN-03 需求，CONC-05）
-    pub fn destroyNode(self: *EventBus, id: NodeID) !void {
+    pub fn destroyNode(self: *EventBus, name: []const u8) !void {
         // 第一步：获取互斥锁，从映射表中移除 node
         const node = blk: {
             while (!self.mutex.tryLock()) {
@@ -109,12 +95,10 @@ pub const EventBus = struct {
             defer self.mutex.unlock();
 
             // 查询 node
-            const node_ptr = self.nodes.get(id) orelse return error.NodeNotFound;
+            const node_ptr = self.nodes.get(name) orelse return error.NodeNotFound;
 
             // 从映射表中移除
-            const name = node_ptr.getName();
-            _ = self.nodes.remove(id);
-            _ = self.name_map.remove(name);
+            _ = self.nodes.remove(name);
 
             break :blk node_ptr;
         };
@@ -131,25 +115,14 @@ pub const EventBus = struct {
     }
 
     /// 检查 node 是否存在
-    pub fn exists(self: *EventBus, id: NodeID) bool {
+    pub fn exists(self: *EventBus, name: []const u8) bool {
         // 获取互斥锁
         while (!self.mutex.tryLock()) {
             std.atomic.spinLoopHint();
         }
         defer self.mutex.unlock();
 
-        return self.nodes.get(id) != null;
-    }
-
-    /// 检查名称是否存在
-    pub fn existsName(self: *EventBus, name: []const u8) bool {
-        // 获取互斥锁
-        while (!self.mutex.tryLock()) {
-            std.atomic.spinLoopHint();
-        }
-        defer self.mutex.unlock();
-
-        return self.name_map.get(name) != null;
+        return self.nodes.get(name) != null;
     }
 
     /// 获取 node 数量
@@ -165,13 +138,13 @@ pub const EventBus = struct {
 
     /// 清理资源
     pub fn deinit(self: *EventBus) void {
-        // 获取互斥锁
+        // 步骤1: 获取互斥锁
         while (!self.mutex.tryLock()) {
             std.atomic.spinLoopHint();
         }
         defer self.mutex.unlock();
 
-        // 遍历所有 node，逐个销毁
+        // 步骤2: 遍历所有 node，逐个销毁
         var iter = self.nodes.iterator();
         while (iter.next()) |entry| {
             const node = entry.value_ptr.*;
@@ -186,150 +159,205 @@ pub const EventBus = struct {
             self.allocator.destroy(node);
         }
 
-        // 释放 HashMap 资源
+        // 步骤3: 释放 HashMap 资源
         self.nodes.deinit();
-        self.name_map.deinit();
+
+        // 步骤4: 清理全局监听器树
+        self.listeners_tree.deinit();
+        self.allocator.destroy(self.listeners_tree);
     }
 
-    /// 生成全局唯一的订阅ID（Phase 2 新增，实现决策 D-03）
-    /// 使用原子操作保证线程安全
-    /// 返回: 新的订阅ID
-    pub fn generateSubscriptionId(self: *EventBus) u64 {
-        return self.next_subscription_id.fetchAdd(1, .monotonic);
+    // ==================== 发布订阅机制核心方法 ====================
+
+    /// 获取匹配指定主题的监听器列表
+    pub fn getListeners(self: *EventBus, topic: []const u8) !std.ArrayList(*ListenerItem) {
+        return self.listeners_tree.root.getMatchingListeners(topic, self.allocator);
+    }
+
+    /// 异步发布消息到主题（一对多，立即返回）
+    pub fn post(self: *EventBus, topic: []const u8, payload: []const u8, retain: bool) !void {
+        _ = retain; // 暂不使用
+
+        // 步骤1: 构造完整消息类型
+        const full_type = try std.fmt.allocPrint(self.allocator, "{s}", .{topic});
+        defer self.allocator.free(full_type);
+
+        // 步骤2: 创建消息元数据
+        var meta = types.MetaMap.init(self.allocator);
+        defer meta.deinit(self.allocator);
+
+        // 步骤3: 创建消息对象
+        var msg = try types.Message.init(self.allocator, full_type, payload, meta);
+        defer msg.deinit();
+
+        // 步骤4: 从监听器树中获取匹配的监听器
+        var listeners = try self.getListeners(full_type);
+        defer listeners.deinit(self.allocator);
+
+        // 步骤5: 如果没有监听器，直接返回
+        if (listeners.items.len == 0) {
+            return;
+        }
+
+        // 步骤6: 遍历所有监听器，逐个执行回调
+        for (listeners.items) |listener_ptr| {
+            // 检查是否已达到最大执行次数
+            if (listener_ptr.isExhausted()) {
+                continue;
+            }
+
+            // 调用监听器回调
+            listener_ptr.callback(msg) catch |err| {
+                std.debug.print("监听器回调错误: {}\n", .{err});
+            };
+
+            // 增加执行次数（通过指针直接修改）
+            listener_ptr.incrementExecution();
+        }
+    }
+
+    /// 同步发布消息到主题（一对多，等待完成）
+    pub fn emit(self: *EventBus, topic: []const u8, payload: []const u8, retain: bool) !void {
+        // 当前实现与 post 相同（都是同步执行）
+        return self.post(topic, payload, retain);
+    }
+
+    /// 向其他节点发送消息（点对点，立即返回）
+    pub fn send(self: *EventBus, target: []const u8, payload: []const u8, retain: bool) !void {
+        _ = retain; // 暂不使用
+
+        // 步骤1: 构造目标主题 "<target_name>/_send"
+        const msg_type = try std.fmt.allocPrint(self.allocator, "{s}/_send", .{target});
+        defer self.allocator.free(msg_type);
+
+        // 步骤2: 创建消息元数据
+        var meta = types.MetaMap.init(self.allocator);
+        defer meta.deinit(self.allocator);
+
+        // 步骤3: 创建消息对象
+        var msg = try types.Message.init(self.allocator, msg_type, payload, meta);
+        defer msg.deinit();
+
+        // 步骤4: 从监听器树中获取匹配的监听器
+        var listeners = try self.getListeners(msg_type);
+        defer listeners.deinit(self.allocator);
+
+        // 步骤5: 如果没有监听器，直接返回
+        if (listeners.items.len == 0) {
+            return;
+        }
+
+        // 步骤6: 遍历所有监听器，逐个执行回调
+        for (listeners.items) |listener_ptr| {
+            if (listener_ptr.isExhausted()) continue;
+
+            listener_ptr.callback(msg) catch |err| {
+                std.debug.print("监听器回调错误: {}\n", .{err});
+            };
+
+            listener_ptr.incrementExecution();
+        }
+    }
+
+    // ==================== 订阅管理方法 ====================
+
+    /// 订阅主题（在监听器树中注册）- 完整版本
+    /// topic: 主题模式（支持精确匹配和 *、** 通配符）
+    /// callback: 订阅回调函数
+    /// max_executions: 最大执行次数（0 表示无限制）
+    /// tag: 标签（可选标识）
+    /// context: 订阅上下文（暂时未使用）
+    pub fn subscribe(
+        self: *EventBus,
+        topic: []const u8,
+        callback: types.Listener,
+        max_executions: u16,
+        tag: []const u8,
+        meta: std.StringHashMap([]const u8),
+    ) !void {
+        _ = meta; // 暂时不使用 context
+
+        // 步骤1: 创建监听器（使用内存分配器分配，以便后续释放）
+        const listener_ptr = try self.allocator.create(ListenerItem);
+        errdefer self.allocator.destroy(listener_ptr);
+
+        listener_ptr.* = try ListenerItem.init(self.allocator, callback, max_executions, if (tag.len > 0) tag else null, 0);
+        errdefer listener_ptr.deinit();
+
+        // 步骤2: 使用 getListenersByPath 获取目标列表（created=true，自动创建节点）
+        const listeners_opt = try self.listeners_tree.root.getListenersByPath(
+            self.allocator,
+            topic,
+            true, // created=true，自动创建缺失的节点
+        );
+
+        // getListenersByPath 在 created=true 时保证返回非 null
+        const listeners = listeners_opt.?;
+
+        // 步骤3: 将监听器添加到目标列表
+        try listeners.append(self.allocator, listener_ptr);
+    }
+
+    /// 订阅主题 - 简化版本（无限制执行次数，无标签）
+    /// topic: 主题模式
+    /// callback: 订阅回调函数
+    pub fn on(
+        self: *EventBus,
+        topic: []const u8,
+        callback: types.Listener,
+    ) !void {
+        return self.subscribe(topic, callback, 0, "", .{});
+    }
+
+    /// 订阅一次（执行一次后自动取消）
+    /// topic: 主题模式
+    /// callback: 订阅回调函数
+    pub fn once(
+        self: *EventBus,
+        topic: []const u8,
+        callback: types.Listener,
+    ) !void {
+        return self.subscribe(topic, callback, 1, "", .{});
+    }
+
+    /// 取消订阅（通过主题和回调函数）
+    /// 使用 getListenersByPath 直接定位到目标节点，无需遍历整个树
+    /// 成功返回 true，否则返回 false
+    pub fn off(self: *EventBus, topic: []const u8, callback: types.Listener) bool {
+        // 步骤1: 使用 getListenersByPath 获取目标监听器列表
+        const listeners_opt = self.listeners_tree.root.getListenersByPath(
+            self.allocator,
+            topic,
+            false, // created=false，不自动创建节点
+        ) catch return false;
+
+        // 如果路径不存在，返回 false
+        const listeners = listeners_opt orelse return false;
+
+        // 步骤2: 在监听器列表中查找匹配的回调
+        var i: usize = 0;
+        while (i < listeners.items.len) : (i += 1) {
+            const listener_ptr = listeners.items[i];
+
+            // 比较回调函数指针
+            if (@intFromPtr(listener_ptr.callback) == @intFromPtr(callback)) {
+                // 找到匹配，从列表中移除
+                _ = listeners.orderedRemove(i);
+
+                // 释放 ListenerItem
+                listener_ptr.deinit();
+                self.allocator.destroy(listener_ptr);
+
+                return true; // 成功退订
+            }
+        }
+
+        // 未找到匹配的回调
+        return false;
+    }
+
+    /// 取消所有订阅
+    pub fn offAll(self: *EventBus) void {
+        self.listeners_tree.root.clear();
     }
 };
-
-// ==================== Phase 2 单元测试：全局订阅ID生成器 ====================
-
-test "EventBus 初始化 - next_subscription_id 为 1" {
-    const allocator = std.testing.allocator;
-
-    // 创建 EventBus
-    var bus = try EventBus.init(allocator);
-    defer bus.deinit();
-
-    // 验证 next_subscription_id 初始化为 1（通过多次调用 generateSubscriptionId() 验证）
-    const id1 = bus.generateSubscriptionId();
-    const id2 = bus.generateSubscriptionId();
-
-    // 第一个ID应该是1，第二个ID应该是2
-    try std.testing.expectEqual(@as(u64, 1), id1);
-    try std.testing.expectEqual(@as(u64, 2), id2);
-}
-
-test "EventBus generateSubscriptionId() - 多次调用返回递增的ID" {
-    const allocator = std.testing.allocator;
-
-    var bus = try EventBus.init(allocator);
-    defer bus.deinit();
-
-    // 生成100个订阅ID
-    var i: usize = 0;
-    while (i < 100) : (i += 1) {
-        const id = bus.generateSubscriptionId();
-        try std.testing.expectEqual(@as(u64, i + 1), id);
-    }
-}
-
-test "EventBus generateSubscriptionId() - 多线程并发调用返回唯一ID" {
-    const allocator = std.testing.allocator;
-
-    var bus = try EventBus.init(allocator);
-    defer bus.deinit();
-
-    const num_threads: usize = 10;
-    const ids_per_thread: usize = 100;
-    var threads: [num_threads]std.Thread = undefined;
-
-    // 使用固定大小的数组存储生成的ID
-    var all_ids: [num_threads * ids_per_thread]u64 = undefined;
-    var index: std.atomic.Value(usize) = std.atomic.Value(usize).init(0);
-
-    // 启动多个线程同时生成订阅ID
-    var i: usize = 0;
-    while (i < num_threads) : (i += 1) {
-        threads[i] = try std.Thread.spawn(.{}, struct {
-            fn generateIds(b: *EventBus, count: usize, ids: []u64, idx: *std.atomic.Value(usize)) !void {
-                var j: usize = 0;
-                while (j < count) : (j += 1) {
-                    const id = b.generateSubscriptionId();
-
-                    // 原子地获取下一个索引位置
-                    const pos = idx.fetchAdd(1, .monotonic);
-                    ids[pos] = id;
-                }
-            }
-        }.generateIds, .{ &bus, ids_per_thread, &all_ids, &index });
-    }
-
-    // 等待所有线程完成
-    for (threads) |t| t.join();
-
-    // 验证生成了正确数量的ID
-    try std.testing.expectEqual(num_threads * ids_per_thread, index.load(.monotonic));
-
-    // 验证所有ID都是唯一的（使用HashSet）
-    var id_set = std.AutoHashMap(u64, void).init(allocator);
-    defer id_set.deinit();
-
-    for (&all_ids) |id| {
-        // 尝试插入ID，如果已存在则失败
-        const result = try id_set.getOrPut(id);
-        try std.testing.expect(false == result.found_existing); // ID不应该重复
-    }
-
-    // 验证ID范围正确（1 到 num_threads * ids_per_thread）
-    try std.testing.expectEqual(@as(usize, num_threads * ids_per_thread), id_set.count());
-}
-
-// ==================== 任务 2 测试：修改 create() 方法，传递 EventBus 引用给 Node ====================
-
-test "EventBus create() - 传递 EventBus 引用给 Node" {
-    const allocator = std.testing.allocator;
-
-    var bus = try EventBus.init(allocator);
-    defer bus.deinit();
-
-    const options = NodeOptions.initDefault();
-
-    // 创建 Node
-    const node_id = try bus.create("test-node", options);
-
-    // 获取 Node
-    const node = bus.get(node_id);
-    try std.testing.expect(node != null);
-
-    // 验证 Node 的 event_bus 字段正确指向 EventBus
-    // 通过检查 Node 可以调用 generateSubscriptionId() 验证
-    // (这里我们间接验证：Node 的 event_bus 指针不为空)
-    try std.testing.expect(@intFromPtr(node.?.event_bus) != 0);
-}
-
-test "EventBus create() - Node 可以通过 event_bus 引用调用 generateSubscriptionId()" {
-    const allocator = std.testing.allocator;
-
-    var bus = try EventBus.init(allocator);
-    defer bus.deinit();
-
-    const options = NodeOptions.initDefault();
-
-    // 创建多个 Node
-    const node_id1 = try bus.create("node-1", options);
-    const node_id2 = try bus.create("node-2", options);
-
-    // 获取 Node
-    const node1 = bus.get(node_id1);
-    const node2 = bus.get(node_id2);
-
-    try std.testing.expect(node1 != null);
-    try std.testing.expect(node2 != null);
-
-    // 验证 Node 的 event_bus 字段正确指向 EventBus
-    // 两个 Node 的 event_bus 应该指向同一个 EventBus 实例
-    const ptr1 = @intFromPtr(node1.?.event_bus);
-    const ptr2 = @intFromPtr(node2.?.event_bus);
-    const bus_ptr = @intFromPtr(&bus);
-    try std.testing.expectEqual(ptr1, ptr2);
-    try std.testing.expectEqual(ptr1, bus_ptr);
-}
-
