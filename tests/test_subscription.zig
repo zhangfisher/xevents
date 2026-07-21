@@ -2,7 +2,8 @@
 //! 测试订阅注册、取消和查询功能
 
 const std = @import("std");
-const Node = @import("node.zig");
+const EventBus = @import("../src/eventBus.zig").EventBus;
+const Node = @import("../src/node.zig");
 
 // 测试辅助回调
 fn testCallback(msg: Node.Message) anyerror!void {
@@ -19,11 +20,14 @@ fn testCallback(msg: types.Message) anyerror!void {
 test "订阅功能 - 添加精确匹配订阅" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("sensor-node", NodeOptions.initDefault());
-    const node = bus.get("sensor-node");
+    try bus.nodes.add("sensor-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("sensor-node");
     try std.testing.expect(node != null);
 
     var context = std.StringHashMap([]const u8).init(allocator);
@@ -39,11 +43,14 @@ test "订阅功能 - 添加精确匹配订阅" {
 test "订阅功能 - 添加模式匹配订阅" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("sensor-node", NodeOptions.initDefault());
-    const node = bus.get("sensor-node");
+    try bus.nodes.add("sensor-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("sensor-node");
     try std.testing.expect(node != null);
 
     var context = std.StringHashMap([]const u8).init(allocator);
@@ -58,11 +65,14 @@ test "订阅功能 - 添加模式匹配订阅" {
 test "订阅功能 - 取消单个订阅" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("sensor-node", NodeOptions.initDefault());
-    const node = bus.get("sensor-node");
+    try bus.nodes.add("sensor-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("sensor-node");
     try std.testing.expect(node != null);
 
     var context = std.StringHashMap([]const u8).init(allocator);
@@ -78,11 +88,14 @@ test "订阅功能 - 取消单个订阅" {
 test "订阅功能 - 取消所有订阅" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("sensor-node", NodeOptions.initDefault());
-    const node = bus.get("sensor-node");
+    try bus.nodes.add("sensor-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("sensor-node");
     try std.testing.expect(node != null);
 
     var context1 = std.StringHashMap([]const u8).init(allocator);
@@ -105,11 +118,14 @@ test "订阅功能 - 取消所有订阅" {
 test "订阅功能 - 同一主题多次订阅返回不同ID" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("sensor-node", NodeOptions.initDefault());
-    const node = bus.get("sensor-node");
+    try bus.nodes.add("sensor-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("sensor-node");
     try std.testing.expect(node != null);
 
     var context1 = std.StringHashMap([]const u8).init(allocator);
@@ -128,11 +144,14 @@ test "订阅功能 - 同一主题多次订阅返回不同ID" {
 test "订阅功能 - Node关闭后无法订阅" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("sensor-node", NodeOptions.initDefault());
-    const node = bus.get("sensor-node");
+    try bus.nodes.add("sensor-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("sensor-node");
     try std.testing.expect(node != null);
 
     // 关闭节点

@@ -4,6 +4,7 @@ const types = @import("types.zig");
 const NodeState = types.NodeState;
 const NodeOptions = @import("NodeOptions.zig").NodeOptions;
 const MessageBuffer = @import("MessageBuffer.zig").MessageBuffer;
+const Subscriber = @import("Subscriber.zig").Subscriber;
 
 // Phase 2 新增导入
 const Subscription = @import("Subscription.zig").Subscription;
@@ -112,7 +113,8 @@ pub const Node = struct {
     /// topic: 主题模式（支持精确匹配和 *、** 通配符）
     /// callback: 订阅回调函数
     /// context: 订阅上下文（HashMap，会被传递给回调）
-    pub fn on(self: *Node, topic: []const u8, callback: types.Listener, context: std.StringHashMap([]const u8)) !void {
+    /// 返回: Subscriber，调用其 off() 方法可取消订阅
+    pub fn on(self: *Node, topic: []const u8, callback: types.Listener, context: std.StringHashMap([]const u8)) !Subscriber {
         // 检查节点状态
         if (self.state.load(.monotonic) == .Closed) {
             return error.NodeClosed;

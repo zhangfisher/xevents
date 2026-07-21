@@ -7,7 +7,10 @@ test "EventBus 初始化 - next_subscription_id 为 1" {
     const allocator = std.testing.allocator;
 
     // 创建 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+      .allocator = allocator,
+      .io = std.testing.io,
+  });
     defer bus.deinit();
 
     // 验证 next_subscription_id 初始化为 1（通过多次调用 generateSubscriptionId() 验证）
@@ -22,7 +25,10 @@ test "EventBus 初始化 - next_subscription_id 为 1" {
 test "EventBus generateSubscriptionId() - 多次调用返回递增的ID" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+      .allocator = allocator,
+      .io = std.testing.io,
+  });
     defer bus.deinit();
 
     // 生成100个订阅ID
@@ -36,7 +42,10 @@ test "EventBus generateSubscriptionId() - 多次调用返回递增的ID" {
 test "EventBus generateSubscriptionId() - 多线程并发调用返回唯一ID" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+      .allocator = allocator,
+      .io = std.testing.io,
+  });
     defer bus.deinit();
 
     const num_threads: usize = 10;

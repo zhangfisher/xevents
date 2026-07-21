@@ -117,7 +117,7 @@ pub fn build(b: *std.Build) void {
 
     // ==================== 演示程序 ====================
 
-    // 创建演示可执行文件
+    // 创建 pubsub_demo 可执行文件
     const demo_exe = b.addExecutable(.{
         .name = "pubsub_demo",
         .root_module = b.createModule(.{
@@ -142,6 +142,33 @@ pub fn build(b: *std.Build) void {
     // 允许传递参数给演示程序
     if (b.args) |args| {
         run_demo_cmd.addArgs(args);
+    }
+
+    // 创建 subscriber_demo 可执行文件
+    const subscriber_demo_exe = b.addExecutable(.{
+        .name = "subscriber_demo",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("examples/subscriber_demo.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "xeventbus", .module = mod },
+            },
+        }),
+    });
+
+    // 安装 subscriber 演示程序
+    b.installArtifact(subscriber_demo_exe);
+
+    // 添加运行 subscriber 演示程序的步骤
+    const run_subscriber_demo_step = b.step("subscriber-demo", "Run the subscriber demo");
+    const run_subscriber_demo_cmd = b.addRunArtifact(subscriber_demo_exe);
+    run_subscriber_demo_step.dependOn(&run_subscriber_demo_cmd.step);
+    run_subscriber_demo_cmd.step.dependOn(b.getInstallStep());
+
+    // 允许传递参数给演示程序
+    if (b.args) |args| {
+        run_subscriber_demo_cmd.addArgs(args);
     }
 
     // ==================== 测试 ====================

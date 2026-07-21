@@ -1,5 +1,6 @@
 //! Node 单元测试
 const std = @import("std");
+const EventBus = @import("../src/eventBus.zig").EventBus;
 const Node = @import("../src/node.zig").Node;
 const NodeOptions = @import("../src/NodeOptions.zig").NodeOptions;
 const NodeState = @import("../src/types.zig").NodeState;
@@ -216,12 +217,15 @@ test "Node post() - post() 立即返回，不等待订阅者执行" {
     const allocator = std.testing.allocator;
 
     // 创建真正的 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建节点
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
 
     try std.testing.expect(node != null);
 
@@ -245,12 +249,15 @@ test "Node post() - 投递到精确匹配订阅" {
     const allocator = std.testing.allocator;
 
     // 创建真正的 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建节点
-    try bus.create("sensor-node", NodeOptions.initDefault());
-    const node = bus.get("sensor-node");
+    try bus.nodes.add("sensor-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("sensor-node");
 
     try std.testing.expect(node != null);
 
@@ -274,12 +281,15 @@ test "Node post() - Node 状态为 CLOSED 时 post() 返回错误" {
     const allocator = std.testing.allocator;
 
     // 创建真正的 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建节点
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
 
     try std.testing.expect(node != null);
 
@@ -302,12 +312,15 @@ test "Node post() - 单个订阅者错误不影响其他订阅者" {
     const allocator = std.testing.allocator;
 
     // 创建真正的 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建节点
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
 
     try std.testing.expect(node != null);
 
@@ -337,12 +350,15 @@ test "Node emit() - emit() 等待所有订阅者完成" {
     const allocator = std.testing.allocator;
 
     // 创建真正的 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建节点
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
 
     try std.testing.expect(node != null);
 
@@ -366,12 +382,15 @@ test "Node emit() - 单个订阅者错误不影响其他订阅者" {
     const allocator = std.testing.allocator;
 
     // 创建真正的 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建节点
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
 
     try std.testing.expect(node != null);
 
@@ -400,12 +419,15 @@ test "Node emit() - Node 状态为 CLOSED 时返回错误" {
     const allocator = std.testing.allocator;
 
     // 创建真正的 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建节点
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
 
     try std.testing.expect(node != null);
 
@@ -428,15 +450,18 @@ test "Node send() - 向其他节点发送消息" {
     const allocator = std.testing.allocator;
 
     // 创建 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建两个节点
-    try bus.create("node-1", NodeOptions.initDefault());
-    try bus.create("node-2", NodeOptions.initDefault());
+    try bus.nodes.add("node-1", NodeOptions.initDefault());
+    try bus.nodes.add("node-2", NodeOptions.initDefault());
 
-    const node1 = bus.get("node-1");
-    const node2 = bus.get("node-2");
+    const node1 = bus.nodes.get("node-1");
+    const node2 = bus.nodes.get("node-2");
 
     try std.testing.expect(node1 != null);
     try std.testing.expect(node2 != null);
@@ -463,12 +488,15 @@ test "Node send() - 目标节点不存在时返回错误" {
     const allocator = std.testing.allocator;
 
     // 创建 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建一个节点
-    try bus.create("node-1", NodeOptions.initDefault());
-    const node1 = bus.get("node-1");
+    try bus.nodes.add("node-1", NodeOptions.initDefault());
+    const node1 = bus.nodes.get("node-1");
 
     try std.testing.expect(node1 != null);
 
@@ -483,15 +511,18 @@ test "Node send() - 立即返回，不等待订阅者执行" {
     const allocator = std.testing.allocator;
 
     // 创建 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建两个节点
-    try bus.create("node-1", NodeOptions.initDefault());
-    try bus.create("node-2", NodeOptions.initDefault());
+    try bus.nodes.add("node-1", NodeOptions.initDefault());
+    try bus.nodes.add("node-2", NodeOptions.initDefault());
 
-    const node1 = bus.get("node-1");
-    const node2 = bus.get("node-2");
+    const node1 = bus.nodes.get("node-1");
+    const node2 = bus.nodes.get("node-2");
 
     try std.testing.expect(node1 != null);
     try std.testing.expect(node2 != null);
@@ -516,14 +547,17 @@ test "Node send() - Node 状态为 CLOSED 时返回错误" {
     const allocator = std.testing.allocator;
 
     // 创建 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建两个节点
-    try bus.create("node-1", NodeOptions.initDefault());
-    _ = try bus.create("node-2", NodeOptions.initDefault());
+    try bus.nodes.add("node-1", NodeOptions.initDefault());
+    _ = try bus.nodes.add("node-2", NodeOptions.initDefault());
 
-    const node1 = bus.get("node-1");
+    const node1 = bus.nodes.get("node-1");
 
     try std.testing.expect(node1 != null);
 
@@ -541,15 +575,18 @@ test "Node on() - 多个节点创建订阅，ID 全局唯一不重复" {
     const allocator = std.testing.allocator;
 
     // 创建 EventBus
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建两个 Node
-    try bus.create("node-1", NodeOptions.initDefault());
-    try bus.create("node-2", NodeOptions.initDefault());
+    try bus.nodes.add("node-1", NodeOptions.initDefault());
+    try bus.nodes.add("node-2", NodeOptions.initDefault());
 
-    const node1 = bus.get("node-1");
-    const node2 = bus.get("node-2");
+    const node1 = bus.nodes.get("node-1");
+    const node2 = bus.nodes.get("node-2");
 
     try std.testing.expect(node1 != null);
     try std.testing.expect(node2 != null);

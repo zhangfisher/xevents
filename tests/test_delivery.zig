@@ -2,6 +2,7 @@
 //! 测试 post/emit/send 三种发送语义
 
 const std = @import("std");
+const EventBus = @import("../src/eventBus.zig").EventBus;
 const Node = @import("node.zig");
 
 // 测试辅助变量
@@ -18,11 +19,14 @@ fn deliveryCallback(msg: Node.Message) anyerror!void {
 test "消息投递 - post() 异步发布立即返回" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
     try std.testing.expect(node != null);
 
     var context = std.StringHashMap([]const u8).init(allocator);
@@ -43,11 +47,14 @@ test "消息投递 - post() 异步发布立即返回" {
 test "消息投递 - emit() 同步发布等待完成" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
     try std.testing.expect(node != null);
 
     var context = std.StringHashMap([]const u8).init(allocator);
@@ -68,14 +75,17 @@ test "消息投递 - emit() 同步发布等待完成" {
 test "消息投递 - send() 跨节点发送" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("node-1", NodeOptions.initDefault());
-    try bus.create("node-2", NodeOptions.initDefault());
+    try bus.nodes.add("node-1", NodeOptions.initDefault());
+    try bus.nodes.add("node-2", NodeOptions.initDefault());
 
-    const node1 = bus.get("node-1");
-    const node2 = bus.get("node-2");
+    const node1 = bus.nodes.get("node-1");
+    const node2 = bus.nodes.get("node-2");
 
     try std.testing.expect(node1 != null);
     try std.testing.expect(node2 != null);
@@ -99,11 +109,14 @@ test "消息投递 - send() 跨节点发送" {
 test "消息投递 - 多订阅者并发接收" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
     try std.testing.expect(node != null);
 
     var context1 = std.StringHashMap([]const u8).init(allocator);
@@ -129,11 +142,14 @@ test "消息投递 - 多订阅者并发接收" {
 test "消息投递 - 单个订阅者错误不影响其他订阅者" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
     try std.testing.expect(node != null);
 
     var context1 = std.StringHashMap([]const u8).init(allocator);
@@ -171,11 +187,14 @@ test "消息投递 - 单个订阅者错误不影响其他订阅者" {
 test "消息投递 - 无订阅者时直接返回" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
     try std.testing.expect(node != null);
 
     // post() 到没有订阅者的主题
@@ -187,11 +206,14 @@ test "消息投递 - 无订阅者时直接返回" {
 test "消息投递 - Node非Active状态返回错误" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
     try std.testing.expect(node != null);
 
     // 关闭节点

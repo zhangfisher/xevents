@@ -5,6 +5,8 @@ const NodeOptions = @import("NodeOptions.zig").NodeOptions;
 const types = @import("types.zig");
 const ListenersTree = @import("ListenersTree.zig").ListenersTree;
 const ListenerItem = @import("Listener.zig").ListenerItem;
+const NodeManager = @import("NodeManager.zig").NodeManager;
+const Subscriber = @import("Subscriber.zig").Subscriber;
 
 /// EventBus 错误类型
 pub const EventBusError = error{
@@ -15,125 +17,62 @@ pub const EventBusError = error{
     InvalidName,
 };
 
+/// EventBus 初始化选项
+pub const EventBusOptions = struct {
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    // 未来可以添加配置项，例如：
+    // - max_nodes: usize, // 最大节点数
+    // - enable_metrics: bool, // 是否启用指标收集
+    // - default_max_listeners: usize, // 每个主题的默认最大监听器数
+};
+
 /// EventBus 结构体（CHAN-01 需求）
 pub const EventBus = struct {
-    nodes: std.StringHashMap(*Node), // name → Node 映射
+    nodes: *NodeManager, // 节点管理器
     mutex: std.atomic.Mutex, // 保护共享状态
     allocator: std.mem.Allocator,
+    io: std.Io, // I/O 实例
 
     // 全局监听器树（替代 NodeSubscriptionTable）
-    listeners_tree: *ListenersTree,
+    listeners: *ListenersTree,
 
     /// 初始化 EventBus
-    pub fn init(allocator: std.mem.Allocator) !EventBus {
+    pub fn init(options: EventBusOptions) !EventBus {
+        const allocator = options.allocator;
+        const io = options.io;
+
         // 创建全局监听器树
         const tree = try allocator.create(ListenersTree);
         tree.* = try ListenersTree.init(allocator);
 
-        return EventBus{
-            .nodes = std.StringHashMap(*Node).init(allocator),
+        // 创建临时EventBus实例用于传递给NodeManager
+        var temp_eventbus = EventBus{
+            .nodes = undefined,
             .mutex = .unlocked,
             .allocator = allocator,
-            .listeners_tree = tree,
+            .io = io,
+            .listeners = tree,
         };
-    }
 
-    /// 创建 node（CHAN-01 需求，D-09, D-10）
-    pub fn create(self: *EventBus, name: []const u8, options: NodeOptions) !void {
-        // 验证名称非空
-        if (name.len == 0) {
-            return error.InvalidName;
-        }
+        // 创建NodeManager，传递EventBus指针
+        const manager = try allocator.create(NodeManager);
+        manager.* = try NodeManager.init(allocator, @ptrCast(&temp_eventbus));
 
-        // 验证名称长度限制（威胁缓解 T-05-04）
-        if (name.len > 255) {
-            return error.NameTooLong;
-        }
+        // 更新EventBus实例
+        temp_eventbus.nodes = manager;
 
-        // 获取互斥锁
-        while (!self.mutex.tryLock()) {
-            std.atomic.spinLoopHint();
-        }
-        defer self.mutex.unlock();
-
-        // 检查名称是否已存在
-        if (self.nodes.get(name)) |_| {
-            return error.DuplicateName;
-        }
-
-        // 检查 node 数量限制（威胁缓解 T-05-01）
-        if (self.nodes.count() >= 10_000) {
-            return error.TooManyNodes;
-        }
-
-        // 创建 Node，传递 EventBus 引用（Phase 2 新增）
-        const node = try self.allocator.create(Node);
-        node.* = try Node.init(self.allocator, name, options, self);
-
-        // 添加到映射表
-        try self.nodes.put(name, node);
+        return temp_eventbus;
     }
 
     /// 通过名称获取 node（CHAN-02 需求）
     pub fn get(self: *EventBus, name: []const u8) ?*Node {
-        // 获取互斥锁
-        while (!self.mutex.tryLock()) {
-            std.atomic.spinLoopHint();
-        }
-        defer self.mutex.unlock();
-
         return self.nodes.get(name);
-    }
-
-    /// 销毁 node（CHAN-03 需求，CONC-05）
-    pub fn destroyNode(self: *EventBus, name: []const u8) !void {
-        // 第一步：获取互斥锁，从映射表中移除 node
-        const node = blk: {
-            while (!self.mutex.tryLock()) {
-                std.atomic.spinLoopHint();
-            }
-            defer self.mutex.unlock();
-
-            // 查询 node
-            const node_ptr = self.nodes.get(name) orelse return error.NodeNotFound;
-
-            // 从映射表中移除
-            _ = self.nodes.remove(name);
-
-            break :blk node_ptr;
-        };
-
-        // 第二步：释放锁后执行耗时操作（node 已从映射表移除，其他线程无法访问）
-        // 调用 node.close() 等待进行中的消息完成
-        node.close();
-
-        // 调用 node.deinit() 清理资源
-        node.deinit();
-
-        // 释放 node 内存
-        self.allocator.destroy(node);
     }
 
     /// 检查 node 是否存在
     pub fn exists(self: *EventBus, name: []const u8) bool {
-        // 获取互斥锁
-        while (!self.mutex.tryLock()) {
-            std.atomic.spinLoopHint();
-        }
-        defer self.mutex.unlock();
-
-        return self.nodes.get(name) != null;
-    }
-
-    /// 获取 node 数量
-    pub fn getNodeCount(self: *EventBus) usize {
-        // 获取互斥锁
-        while (!self.mutex.tryLock()) {
-            std.atomic.spinLoopHint();
-        }
-        defer self.mutex.unlock();
-
-        return self.nodes.count();
+        return self.nodes.exists(name);
     }
 
     /// 清理资源
@@ -144,34 +83,39 @@ pub const EventBus = struct {
         }
         defer self.mutex.unlock();
 
-        // 步骤2: 遍历所有 node，逐个销毁
-        var iter = self.nodes.iterator();
-        while (iter.next()) |entry| {
-            const node = entry.value_ptr.*;
-
-            // 调用 node.close() 等待进行中的消息完成
-            node.close();
-
-            // 调用 node.deinit() 清理资源
-            node.deinit();
-
-            // 释放 node 内存
-            self.allocator.destroy(node);
-        }
-
-        // 步骤3: 释放 HashMap 资源
+        // 步骤2: 清理NodeManager
         self.nodes.deinit();
+        self.allocator.destroy(self.nodes);
 
-        // 步骤4: 清理全局监听器树
-        self.listeners_tree.deinit();
-        self.allocator.destroy(self.listeners_tree);
+        // 步骤3: 清理全局监听器树
+        self.listeners.deinit();
+        self.allocator.destroy(self.listeners);
     }
 
     // ==================== 发布订阅机制核心方法 ====================
 
+    /// 执行监听器列表（私有辅助函数）
+    /// 遍历监听器列表，逐个执行回调，并更新执行次数
+    fn executeListeners(listeners: std.ArrayList(*ListenerItem), msg: types.Message) void {
+        for (listeners.items) |listener_ptr| {
+            // 检查是否已达到最大执行次数
+            if (listener_ptr.isExhausted()) {
+                continue;
+            }
+
+            // 调用监听器回调
+            listener_ptr.callback(msg) catch |err| {
+                std.debug.print("监听器回调错误: {}\n", .{err});
+            };
+
+            // 增加执行次数（通过指针直接修改）
+            listener_ptr.incrementExecution();
+        }
+    }
+
     /// 获取匹配指定主题的监听器列表
     pub fn getListeners(self: *EventBus, topic: []const u8) !std.ArrayList(*ListenerItem) {
-        return self.listeners_tree.root.getMatchingListeners(topic, self.allocator);
+        return self.listeners.root.getMatchingListeners(topic, self.allocator);
     }
 
     /// 异步发布消息到主题（一对多，立即返回）
@@ -194,26 +138,8 @@ pub const EventBus = struct {
         var listeners = try self.getListeners(full_type);
         defer listeners.deinit(self.allocator);
 
-        // 步骤5: 如果没有监听器，直接返回
-        if (listeners.items.len == 0) {
-            return;
-        }
-
-        // 步骤6: 遍历所有监听器，逐个执行回调
-        for (listeners.items) |listener_ptr| {
-            // 检查是否已达到最大执行次数
-            if (listener_ptr.isExhausted()) {
-                continue;
-            }
-
-            // 调用监听器回调
-            listener_ptr.callback(msg) catch |err| {
-                std.debug.print("监听器回调错误: {}\n", .{err});
-            };
-
-            // 增加执行次数（通过指针直接修改）
-            listener_ptr.incrementExecution();
-        }
+        // 步骤5: 执行所有监听器
+        executeListeners(listeners, msg);
     }
 
     /// 同步发布消息到主题（一对多，等待完成）
@@ -242,21 +168,8 @@ pub const EventBus = struct {
         var listeners = try self.getListeners(msg_type);
         defer listeners.deinit(self.allocator);
 
-        // 步骤5: 如果没有监听器，直接返回
-        if (listeners.items.len == 0) {
-            return;
-        }
-
-        // 步骤6: 遍历所有监听器，逐个执行回调
-        for (listeners.items) |listener_ptr| {
-            if (listener_ptr.isExhausted()) continue;
-
-            listener_ptr.callback(msg) catch |err| {
-                std.debug.print("监听器回调错误: {}\n", .{err});
-            };
-
-            listener_ptr.incrementExecution();
-        }
+        // 步骤5: 执行所有监听器
+        executeListeners(listeners, msg);
     }
 
     // ==================== 订阅管理方法 ====================
@@ -267,6 +180,7 @@ pub const EventBus = struct {
     /// max_executions: 最大执行次数（0 表示无限制）
     /// tag: 标签（可选标识）
     /// context: 订阅上下文（暂时未使用）
+    /// 返回: Subscriber，调用其 off() 方法可取消订阅
     pub fn subscribe(
         self: *EventBus,
         topic: []const u8,
@@ -274,18 +188,28 @@ pub const EventBus = struct {
         max_executions: u16,
         tag: []const u8,
         meta: std.StringHashMap([]const u8),
-    ) !void {
+    ) !Subscriber {
         _ = meta; // 暂时不使用 context
 
-        // 步骤1: 创建监听器（使用内存分配器分配，以便后续释放）
+        // 步骤1: 生成唯一的订阅ID
+        const subscription_id = self.listeners.generateId();
+
+        // 步骤2: 创建监听器（使用内存分配器分配，以便后续释放）
         const listener_ptr = try self.allocator.create(ListenerItem);
         errdefer self.allocator.destroy(listener_ptr);
 
-        listener_ptr.* = try ListenerItem.init(self.allocator, callback, max_executions, if (tag.len > 0) tag else null, 0);
+        listener_ptr.* = try ListenerItem.init(
+            self.allocator,
+            callback,
+            max_executions,
+            if (tag.len > 0) tag else null,
+            0,
+            subscription_id, // 传入 subscription_id
+        );
         errdefer listener_ptr.deinit();
 
-        // 步骤2: 使用 getListenersByPath 获取目标列表（created=true，自动创建节点）
-        const listeners_opt = try self.listeners_tree.root.getListenersByPath(
+        // 步骤3: 使用 getListenersByPath 获取目标列表（created=true，自动创建节点）
+        const listeners_opt = try self.listeners.root.getListenersByPath(
             self.allocator,
             topic,
             true, // created=true，自动创建缺失的节点
@@ -294,30 +218,56 @@ pub const EventBus = struct {
         // getListenersByPath 在 created=true 时保证返回非 null
         const listeners = listeners_opt.?;
 
-        // 步骤3: 将监听器添加到目标列表
+        // 步骤4: 将监听器添加到目标列表
         try listeners.append(self.allocator, listener_ptr);
+
+        // 步骤5: 返回订阅者令牌（包含 listeners 引用）
+        return Subscriber{
+            .listeners = listeners,
+            .id = subscription_id,
+            .allocator = self.allocator,
+        };
     }
 
     /// 订阅主题 - 简化版本（无限制执行次数，无标签）
     /// topic: 主题模式
     /// callback: 订阅回调函数
+    /// 返回: Subscriber，调用其 off() 方法可取消订阅
     pub fn on(
         self: *EventBus,
         topic: []const u8,
         callback: types.Listener,
-    ) !void {
-        return self.subscribe(topic, callback, 0, "", .{});
+    ) !Subscriber {
+        const meta = std.StringHashMap([]const u8).init(self.allocator);
+        return self.subscribe(topic, callback, 0, "", meta);
     }
 
     /// 订阅一次（执行一次后自动取消）
     /// topic: 主题模式
     /// callback: 订阅回调函数
+    /// 返回: Subscriber，调用其 off() 方法可取消订阅
     pub fn once(
         self: *EventBus,
         topic: []const u8,
         callback: types.Listener,
-    ) !void {
-        return self.subscribe(topic, callback, 1, "", .{});
+    ) !Subscriber {
+        const meta = std.StringHashMap([]const u8).init(self.allocator);
+        return self.subscribe(topic, callback, 1, "", meta);
+    }
+
+    /// 订阅指定次数（执行指定次数后自动取消）
+    /// topic: 主题模式
+    /// callback: 订阅回调函数
+    /// count: 最大执行次数（1表示执行一次，等效于once；0表示无限制，等效于on）
+    /// 返回: Subscriber，调用其 off() 方法可取消订阅
+    pub fn onMany(
+        self: *EventBus,
+        topic: []const u8,
+        callback: types.Listener,
+        count: u16,
+    ) !Subscriber {
+        const meta = std.StringHashMap([]const u8).init(self.allocator);
+        return self.subscribe(topic, callback, count, "", meta);
     }
 
     /// 取消订阅（通过主题和回调函数）
@@ -325,7 +275,7 @@ pub const EventBus = struct {
     /// 成功返回 true，否则返回 false
     pub fn off(self: *EventBus, topic: []const u8, callback: types.Listener) bool {
         // 步骤1: 使用 getListenersByPath 获取目标监听器列表
-        const listeners_opt = self.listeners_tree.root.getListenersByPath(
+        const listeners_opt = self.listeners.root.getListenersByPath(
             self.allocator,
             topic,
             false, // created=false，不自动创建节点
@@ -358,6 +308,6 @@ pub const EventBus = struct {
 
     /// 取消所有订阅
     pub fn offAll(self: *EventBus) void {
-        self.listeners_tree.root.clear();
+        self.listeners.root.clear();
     }
 };

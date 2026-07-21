@@ -10,12 +10,19 @@ pub const NodeOptions = @import("NodeOptions.zig").NodeOptions;
 
 // 导出 EventBus 模块
 pub const EventBus = @import("eventBus.zig").EventBus;
+pub const EventBusOptions = @import("eventBus.zig").EventBusOptions;
 
 // 导出 Node 模块
 pub const Node = @import("node.zig").Node;
 
 // 导出 types 模块（包含 Message、SubscriptionID 等类型）
 pub const types = @import("types.zig");
+
+// 直接导出 Message 类型以便外部使用
+pub const Message = @import("types.zig").Message;
+
+// 导出 Subscriber 模块
+pub const Subscriber = @import("Subscriber.zig").Subscriber;
 
 // 导出 ListenerItem 模块
 pub const ListenerItem = @import("Listener.zig").ListenerItem;

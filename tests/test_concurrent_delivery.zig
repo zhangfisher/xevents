@@ -2,6 +2,7 @@
 //! 测试多线程并发消息投递和错误隔离
 
 const std = @import("std");
+const EventBus = @import("../src/eventBus.zig").EventBus;
 const Node = @import("node.zig");
 
 // 测试辅助变量
@@ -22,11 +23,14 @@ fn concurrentErrorCallback(msg: Node.Message) anyerror!void {
 test "并发投递 - 多个线程同时post消息" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
     try std.testing.expect(node != null);
 
     var context = std.StringHashMap([]const u8).init(allocator);
@@ -66,11 +70,14 @@ test "并发投递 - 多个线程同时post消息" {
 test "并发投递 - 多个线程同时emit消息" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
     try std.testing.expect(node != null);
 
     var context = std.StringHashMap([]const u8).init(allocator);
@@ -110,11 +117,14 @@ test "并发投递 - 多个线程同时emit消息" {
 test "并发投递 - 错误隔离不导致崩溃" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
-    try bus.create("test-node", NodeOptions.initDefault());
-    const node = bus.get("test-node");
+    try bus.nodes.add("test-node", NodeOptions.initDefault());
+    const node = bus.nodes.get("test-node");
     try std.testing.expect(node != null);
 
     var context1 = std.StringHashMap([]const u8).init(allocator);
@@ -160,17 +170,20 @@ test "并发投递 - 错误隔离不导致崩溃" {
 test "并发投递 - send跨节点通信" {
     const allocator = std.testing.allocator;
 
-    var bus = try EventBus.init(allocator);
+    var bus = try EventBus.init(.{
+        .allocator = allocator,
+        .io = std.testing.io,
+    });
     defer bus.deinit();
 
     // 创建多个节点
-    try bus.create("node-1", NodeOptions.initDefault());
-    try bus.create("node-2", NodeOptions.initDefault());
-    try bus.create("node-3", NodeOptions.initDefault());
+    try bus.nodes.add("node-1", NodeOptions.initDefault());
+    try bus.nodes.add("node-2", NodeOptions.initDefault());
+    try bus.nodes.add("node-3", NodeOptions.initDefault());
 
-    const node1 = bus.get("node-1");
-    const node2 = bus.get("node-2");
-    const node3 = bus.get("node-3");
+    const node1 = bus.nodes.get("node-1");
+    const node2 = bus.nodes.get("node-2");
+    const node3 = bus.nodes.get("node-3");
 
     try std.testing.expect(node1 != null);
     try std.testing.expect(node2 != null);
