@@ -3,6 +3,9 @@
 
 const std = @import("std");
 
+// 前向声明 ListenerItem，避免循环依赖
+const ListenerItem = @import("Listener.zig").ListenerItem;
+
 /// 订阅者唯一标识符类型
 pub const SubscriptionID = u64;
 
@@ -113,9 +116,40 @@ pub const Message = struct {
     }
 };
 
+/// 监听器回调参数结构体 (实现决策 D-13)
+/// 提供可扩展的参数传递机制，支持I/O操作和内存管理
+pub const ListenerArgs = struct {
+    /// Zig 0.16 统一I/O上下文
+    io: std.Io,
+    /// 内存分配器
+    allocator: std.mem.Allocator,
+
+    /// 初始化ListenerArgs
+    pub fn init(io: std.Io, allocator: std.mem.Allocator) ListenerArgs {
+        return ListenerArgs{
+            .io = io,
+            .allocator = allocator,
+        };
+    }
+};
+
 /// 订阅者回调类型 (实现决策 D-13)
 /// 回调函数可以返回错误，但错误会被捕获而不影响其他订阅者
-pub const Listener = *const fn (Message) anyerror!void;
+pub const Listener = *const fn (Message, ListenerArgs) anyerror!void;
 
 /// 错误回调类型 (实现决策 D-13)
 pub const ErrorCallback = *const fn (anyerror, SubscriptionID, Message) void;
+
+/// 错误处理回调类型
+/// 当监听器执行出错时被调用
+/// 参数:
+///   - err: 发生的错误
+///   - listener: 出错的监听器指针（包含subscription_id等信息）
+///   - msg: 正在处理的消息
+///   - args: 监听器参数
+pub const ErrorHandler = *const fn (
+    err: anyerror,
+    listener: *const ListenerItem,
+    msg: Message,
+    args: ListenerArgs
+) void;

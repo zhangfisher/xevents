@@ -161,8 +161,9 @@ const types = @import("../src/types.zig");
 const EventBus = @import("../src/eventBus.zig").EventBus;
 
 /// 测试辅助回调函数
-fn testCallback(msg: types.Message) anyerror!void {
+fn testCallback(msg: types.Message, args: types.ListenerArgs) anyerror!void {
     _ = msg;
+    _ = args;
     return error.TestError;
 }
 
@@ -172,43 +173,48 @@ var test_message_payload: []const u8 = "";
 var test_message_payload_buffer: [256]u8 = undefined; // 用于复制 payload 内容
 
 /// 测试消息回调函数
-fn testMessageCallback(msg: types.Message) anyerror!void {
+fn testMessageCallback(msg: types.Message, args: types.ListenerArgs) anyerror!void {
     test_message_received = true;
     // 复制 payload 内容到缓冲区，避免悬空指针
     const len = @min(msg.payload.len, test_message_payload_buffer.len);
     @memcpy(test_message_payload_buffer[0..len], msg.payload[0..len]);
     test_message_payload = test_message_payload_buffer[0..len];
+    _ = args;
     return error.TestError; // 返回错误以测试错误隔离
 }
 
 /// post() 测试错误回调
 var post_error_callback_called: bool = false;
-fn postErrorCallback(msg: types.Message) anyerror!void {
+fn postErrorCallback(msg: types.Message, args: types.ListenerArgs) anyerror!void {
     _ = msg;
+    _ = args;
     post_error_callback_called = true;
     return error.TestError;
 }
 
 /// post() 测试成功回调
 var post_success_callback_count: usize = 0;
-fn postSuccessCallback(msg: types.Message) anyerror!void {
+fn postSuccessCallback(msg: types.Message, args: types.ListenerArgs) anyerror!void {
     _ = msg;
+    _ = args;
     post_success_callback_count += 1;
     return error.TestSuccess;
 }
 
 /// emit() 测试错误回调
 var emit_error_callback_called: bool = false;
-fn emitErrorCallback(msg: types.Message) anyerror!void {
+fn emitErrorCallback(msg: types.Message, args: types.ListenerArgs) anyerror!void {
     _ = msg;
+    _ = args;
     emit_error_callback_called = true;
     return error.TestError;
 }
 
 /// emit() 测试成功回调
 var emit_success_callback_count: usize = 0;
-fn emitSuccessCallback(msg: types.Message) anyerror!void {
+fn emitSuccessCallback(msg: types.Message, args: types.ListenerArgs) anyerror!void {
     _ = msg;
+    _ = args;
     emit_success_callback_count += 1;
     return error.TestSuccess;
 }
@@ -239,7 +245,7 @@ test "Node post() - post() 立即返回，不等待订阅者执行" {
     _ = try node.?.on("test-node/temp", testMessageCallback, context);
 
     // post() 立即返回
-    try node.?.post("temp", "test-payload", false);
+    try node.?.post("temp", "test-payload", null);
 
     // 验证消息已投递
     try std.testing.expectEqual(true, test_message_received);
@@ -271,7 +277,7 @@ test "Node post() - 投递到精确匹配订阅" {
     _ = try node.?.on("sensor-node/temp", testMessageCallback, context);
 
     // post() 消息
-    try node.?.post("temp", "25.5", false);
+    try node.?.post("temp", "25.5", null);
 
     // 验证消息已投递
     try std.testing.expectEqual(true, test_message_received);
@@ -302,7 +308,7 @@ test "Node post() - Node 状态为 CLOSED 时 post() 返回错误" {
     node.?.close();
 
     // 尝试在 CLOSED 状态下 post
-    const result = node.?.post("sensor", "test", false);
+    const result = node.?.post("sensor", "test", null);
 
     // 验证返回错误
     try std.testing.expectError(error.NodeNotActive, result);
@@ -339,7 +345,7 @@ test "Node post() - 单个订阅者错误不影响其他订阅者" {
     _ = try node.?.on("test-node/sensor", postSuccessCallback, context2);
 
     // post() 消息
-    try node.?.post("sensor", "test", false);
+    try node.?.post("sensor", "test", null);
 
     // 验证两个回调都被调用（即使第一个返回错误）
     try std.testing.expectEqual(true, post_error_callback_called);
@@ -372,7 +378,7 @@ test "Node emit() - emit() 等待所有订阅者完成" {
     _ = try node.?.on("test-node/sensor", testMessageCallback, context);
 
     // emit() 消息
-    try node.?.emit("sensor", "30.0", false);
+    try node.?.emit("sensor", "30.0", null);
 
     // 验证消息已投递
     try std.testing.expectEqual(true, test_message_received);
@@ -408,7 +414,7 @@ test "Node emit() - 单个订阅者错误不影响其他订阅者" {
     _ = try node.?.on("test-node/sensor", emitSuccessCallback, context2);
 
     // emit() 消息
-    try node.?.emit("sensor", "test", false);
+    try node.?.emit("sensor", "test", null);
 
     // 验证两个回调都被调用
     try std.testing.expectEqual(true, emit_error_callback_called);
@@ -440,7 +446,7 @@ test "Node emit() - Node 状态为 CLOSED 时返回错误" {
     node.?.close();
 
     // 尝试在 CLOSED 状态下 emit
-    const result = node.?.emit("sensor", "test", false);
+    const result = node.?.emit("sensor", "test", null);
 
     // 验证返回错误
     try std.testing.expectError(error.NodeNotActive, result);
@@ -477,7 +483,7 @@ test "Node send() - 向其他节点发送消息" {
     test_message_payload = "";
 
     // 从 node1 向 node2 发送消息
-    try node1.?.send("node-2", "cross-node-message", false);
+    try node1.?.send("node-2", "cross-node-message", null);
 
     // 验证消息已投递到 node2
     try std.testing.expectEqual(true, test_message_received);
@@ -501,7 +507,7 @@ test "Node send() - 目标节点不存在时返回错误" {
     try std.testing.expect(node1 != null);
 
     // 尝试向不存在的节点发送消息
-    const result = node1.?.send("nonexistent-node", "test", false);
+    const result = node1.?.send("nonexistent-node", "test", null);
 
     // 验证返回错误
     try std.testing.expectError(error.NodeNotFound, result);
@@ -537,7 +543,7 @@ test "Node send() - 立即返回，不等待订阅者执行" {
     test_message_received = false;
 
     // send() 应该立即返回
-    try node1.?.send("node-2", "test", false);
+    try node1.?.send("node-2", "test", null);
 
     // 验证消息已投递
     try std.testing.expectEqual(true, test_message_received);
@@ -565,7 +571,7 @@ test "Node send() - Node 状态为 CLOSED 时返回错误" {
     node1.?.close();
 
     // 尝试在 CLOSED 状态下 send
-    const result = node1.?.send("node-2", "test", false);
+    const result = node1.?.send("node-2", "test", null);
 
     // 验证返回错误
     try std.testing.expectError(error.NodeNotActive, result);

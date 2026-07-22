@@ -6,42 +6,42 @@ const types = @import("types.zig");
 
 /// 监听器项结构体（6个字段）
 pub const ListenerItem = struct {
+    /// 订阅ID（用于通过ID取消订阅）
+    id: types.SubscriptionID,
     /// 监听器回调函数
     callback: types.Listener,
     /// 最大执行次数（0 表示无限制）
     limit: u16,
     /// 实际执行次数
-    count: u16,
+    count: u32,
     /// 标签（扩展标识，允许为空）
     tag: ?[]const u8,
     /// 标志位（预留字段）
     flags: u8,
     /// 内存分配器
     allocator: std.mem.Allocator,
-    /// 订阅ID（用于通过ID取消订阅）
-    id: types.SubscriptionID,
 
     /// 初始化监听器
     pub fn init(
         allocator: std.mem.Allocator,
-        cb: types.Listener,
-        max_exec: u16,
-        t: ?[]const u8,
-        f: u8,
-        sub_id: types.SubscriptionID,
+        callback: types.Listener,
+        limit: u16,
+        tag: ?[]const u8,
+        flags: u8,
+        id: types.SubscriptionID,
     ) !ListenerItem {
         // 复制 tag 字符串（如果存在）
-        const tag_copy = if (t) |tag_str| try allocator.dupe(u8, tag_str) else null;
+        const tag_copy = if (tag) |tag_str| try allocator.dupe(u8, tag_str) else null;
         errdefer if (tag_copy) |tc| allocator.free(tc);
 
         return ListenerItem{
-            .callback = cb,
-            .limit = max_exec,
+            .callback = callback,
+            .limit = limit,
             .count = 0,
             .tag = tag_copy,
-            .flags = f,
+            .flags = flags,
             .allocator = allocator,
-            .id = sub_id,
+            .id = id,
         };
     }
 
@@ -79,8 +79,9 @@ pub const ListenerItem = struct {
 
 // ==================== 单元测试 ====================
 
-fn testCallback(msg: types.Message) anyerror!void {
+fn testCallback(msg: types.Message, args: types.ListenerArgs) anyerror!void {
     _ = msg;
+    _ = args;
 }
 
 test "Listener 初始化 - 无限制执行次数" {

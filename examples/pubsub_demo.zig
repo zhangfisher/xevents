@@ -29,43 +29,50 @@ fn printMessage(msg: types.Message, source: []const u8) void {
 // ==================== 回调函数定义 ====================
 
 /// 显示器回调函数
-fn displayCallback(msg: types.Message) !void {
+fn displayCallback(msg: types.Message, args: types.ListenerArgs) !void {
+    _ = args;
     printMessage(msg, "显示器");
     std.debug.print("  位置: 客厅\n", .{});
 }
 
 /// 日志回调函数
-fn loggerCallback(msg: types.Message) !void {
+fn loggerCallback(msg: types.Message, args: types.ListenerArgs) !void {
+    _ = args;
     printMessage(msg, "日志系统");
     std.debug.print("  级别: INFO\n", .{});
 }
 
 /// 处理器回调函数
-fn processorCallback(msg: types.Message) !void {
+fn processorCallback(msg: types.Message, args: types.ListenerArgs) !void {
+    _ = args;
     printMessage(msg, "处理器");
     // 模拟处理延迟
     sleepMs(10);
 }
 
 /// 服务端回调函数
-fn serverCallback(msg: types.Message) !void {
+fn serverCallback(msg: types.Message, args: types.ListenerArgs) !void {
+    _ = args;
     printMessage(msg, "服务端");
     std.debug.print("  处理: Echo 服务\n", .{});
 }
 
 /// 订阅者1回调函数
-fn subscriber1Callback(msg: types.Message) !void {
+fn subscriber1Callback(msg: types.Message, args: types.ListenerArgs) !void {
+    _ = args;
     std.debug.print("[订阅者 1] 正常处理: {s}\n", .{msg.payload});
 }
 
 /// 订阅者2回调函数（模拟失败）
-fn subscriber2Callback(msg: types.Message) !void {
+fn subscriber2Callback(msg: types.Message, args: types.ListenerArgs) !void {
+    _ = args;
     std.debug.print("[订阅者 2] 处理失败: {s}\n", .{msg.payload});
     return error.ProcessingFailed;
 }
 
 /// 订阅者3回调函数
-fn subscriber3Callback(msg: types.Message) !void {
+fn subscriber3Callback(msg: types.Message, args: types.ListenerArgs) !void {
+    _ = args;
     std.debug.print("[订阅者 3] 正常处理: {s}\n", .{msg.payload});
 }
 
@@ -121,7 +128,8 @@ fn sensorScenario(io: std.Io) !void {
 
     // 传感器发布温度数据
     std.debug.print("\n传感器发布温度数据...\n", .{});
-    try sensor.post("temp", "25.5°C", false);
+    const count1 = try sensor.post("temp", "25.5°C", null);
+    std.debug.print("消息已发送到 {} 个订阅者\n", .{count1});
 
     // 等待消息投递（当前实现是同步的）
     sleepMs(100);
@@ -132,7 +140,8 @@ fn sensorScenario(io: std.Io) !void {
 
     // 再次发布数据（只有日志记录）
     std.debug.print("\n传感器再次发布数据...\n", .{});
-    try sensor.post("temp", "26.0°C", false);
+    const count2 = try sensor.post("temp", "26.0°C", null);
+    std.debug.print("消息已发送到 {} 个订阅者\n", .{count2});
 
     sleepMs(100);
 }
@@ -184,7 +193,7 @@ fn multiSubscriberScenario(io: std.Io) !void {
         const payload = try std.fmt.allocPrint(allocator, "消息-{}", .{j});
         defer allocator.free(payload);
 
-        try producer.post("data", payload, false);
+        _ = try producer.post("data", payload, null);
     }
 
     // 等待所有消息处理完成
@@ -228,7 +237,7 @@ fn crossNodeScenario(io: std.Io) !void {
 
     // 客户端向服务端发送请求
     std.debug.print("\n客户端向服务端发送请求...\n", .{});
-    try client.send("server", "Hello, Server!", false);
+    _ = try client.send("server", "Hello, Server!", null);
 
     sleepMs(100);
 }
@@ -277,7 +286,7 @@ fn errorIsolationScenario(io: std.Io) !void {
     _ = sub3; // 避免未使用警告
 
     std.debug.print("\n发布消息（订阅者 2 会失败）...\n", .{});
-    try producer.post("data", "测试消息", false);
+    _ = try producer.post("data", "测试消息", null);
 
     sleepMs(100);
     std.debug.print("\n尽管订阅者 2 失败，订阅者 1 和 3 仍正常执行\n", .{});

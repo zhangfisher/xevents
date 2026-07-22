@@ -738,7 +738,8 @@ test "EventBus on() 返回 Subscriber" {
 
     // 使用 on() 订阅，应该返回 Subscriber
     const subscriber = try bus.on("test/topic", struct {
-        fn inner(msg: *const @import("../src/Message.zig").Message) anyerror!void {
+        fn inner(msg: *const @import("../src/Message.zig").Message, args: *const @import("../src/types.zig").ListenerArgs) anyerror!void {
+            _ = args;
             return callback(msg, &call_count);
         }
     }.inner);
@@ -747,7 +748,7 @@ test "EventBus on() 返回 Subscriber" {
     try std.testing.expect(subscriber.id > 0);
 
     // 发布消息
-    try bus.post("test/topic", "test", false);
+    try bus.post("test/topic", "test", null);
 
     // 验证回调被调用
     try std.testing.expectEqual(@as(usize, 1), call_count);
@@ -772,7 +773,8 @@ test "EventBus once() 返回 Subscriber 并只执行一次" {
 
     // 使用 once() 订阅
     const subscriber = try bus.once("test/once", struct {
-        fn inner(msg: *const @import("../src/Message.zig").Message) anyerror!void {
+        fn inner(msg: *const @import("../src/Message.zig").Message, args: *const @import("../src/types.zig").ListenerArgs) anyerror!void {
+            _ = args;
             return callback(msg, &call_count);
         }
     }.inner);
@@ -781,11 +783,11 @@ test "EventBus once() 返回 Subscriber 并只执行一次" {
     try std.testing.expect(subscriber.id > 0);
 
     // 第一次发布消息
-    try bus.post("test/once", "msg1", false);
+    try bus.post("test/once", "msg1", null);
     try std.testing.expectEqual(@as(usize, 1), call_count);
 
     // 第二次发布消息（不应该执行）
-    try bus.post("test/once", "msg2", false);
+    try bus.post("test/once", "msg2", null);
     try std.testing.expectEqual(@as(usize, 1), call_count); // 仍然是 1
 }
 
@@ -808,7 +810,8 @@ test "EventBus onMany() 返回 Subscriber 并限制执行次数" {
 
     // 使用 onMany() 订阅3次
     const subscriber = try bus.onMany("test/many", struct {
-        fn inner(msg: *const @import("../src/Message.zig").Message) anyerror!void {
+        fn inner(msg: *const @import("../src/Message.zig").Message, args: *const @import("../src/types.zig").ListenerArgs) anyerror!void {
+            _ = args;
             return callback(msg, &call_count);
         }
     }.inner, 3);
@@ -817,13 +820,13 @@ test "EventBus onMany() 返回 Subscriber 并限制执行次数" {
     try std.testing.expect(subscriber.id > 0);
 
     // 发布3次消息
-    try bus.post("test/many", "msg1", false);
-    try bus.post("test/many", "msg2", false);
-    try bus.post("test/many", "msg3", false);
+    try bus.post("test/many", "msg1", null);
+    try bus.post("test/many", "msg2", null);
+    try bus.post("test/many", "msg3", null);
     try std.testing.expectEqual(@as(usize, 3), call_count);
 
     // 第四次发布（不应该执行）
-    try bus.post("test/many", "msg4", false);
+    try bus.post("test/many", "msg4", null);
     try std.testing.expectEqual(@as(usize, 3), call_count); // 仍然是 3
 }
 
@@ -846,13 +849,14 @@ test "EventBus Subscriber.off() 取消订阅" {
 
     // 订阅
     const subscriber = try bus.on("test/off", struct {
-        fn inner(msg: *const @import("../src/Message.zig").Message) anyerror!void {
+        fn inner(msg: *const @import("../src/Message.zig").Message, args: *const @import("../src/types.zig").ListenerArgs) anyerror!void {
+            _ = args;
             return callback(msg, &call_count);
         }
     }.inner);
 
     // 发布消息（应该收到）
-    try bus.post("test/off", "msg1", false);
+    try bus.post("test/off", "msg1", null);
     try std.testing.expectEqual(@as(usize, 1), call_count);
 
     // 取消订阅
@@ -860,7 +864,7 @@ test "EventBus Subscriber.off() 取消订阅" {
     try std.testing.expectEqual(true, result);
 
     // 再次发布消息（不应该收到）
-    try bus.post("test/off", "msg2", false);
+    try bus.post("test/off", "msg2", null);
     try std.testing.expectEqual(@as(usize, 1), call_count); // 仍然是 1
 
     // 再次取消（应该返回 false）
@@ -929,8 +933,9 @@ test "EventBus off() 通过主题和回调函数取消订阅（向后兼容）" 
 
     var call_count: usize = 0;
     const callback = struct {
-        fn handler(msg: *const @import("../src/Message.zig").Message, count: *usize) anyerror!void {
+        fn handler(msg: *const @import("../src/Message.zig").Message, args: *const @import("../src/types.zig").ListenerArgs, count: *usize) anyerror!void {
             _ = msg;
+            _ = args;
             count.* += 1;
         }
     }.handler;
@@ -946,8 +951,8 @@ test "EventBus off() 通过主题和回调函数取消订阅（向后兼容）" 
     defer context.deinit();
 
     const wrapped_callback = struct {
-        fn inner(msg: *const @import("../src/Message.zig").Message, count: *usize) anyerror!void {
-            return callback(msg, count);
+        fn inner(msg: *const @import("../src/Message.zig").Message, args: *const @import("../src/types.zig").ListenerArgs) anyerror!void {
+            return callback(msg, args, &call_count);
         }
     }.inner;
 
@@ -960,14 +965,14 @@ test "EventBus off() 通过主题和回调函数取消订阅（向后兼容）" 
     }.inner);
 
     // 发布消息（应该收到）
-    try bus.post("test/compat", "msg1", false);
+    try bus.post("test/compat", "msg1", null);
     try std.testing.expectEqual(@as(usize, 1), call_count);
 
     // 使用 Subscriber.off() 取消
     _ = subscriber.off();
 
     // 再次发布消息（不应该收到）
-    try bus.post("test/compat", "msg2", false);
+    try bus.post("test/compat", "msg2", null);
     try std.testing.expectEqual(@as(usize, 1), call_count);
 }
 
@@ -980,26 +985,28 @@ test "EventBus 多个同一主题的订阅独立管理" {
     });
     defer bus.deinit();
 
-    var count1: usize = 0;
-    var count2: usize = 0;
+    const count1: usize = 0;
+    const count2: usize = 0;
 
     // 同一主题的两个不同订阅
     const subscriber1 = try bus.on("test/multi", struct {
-        fn handler(msg: *const @import("../src/Message.zig").Message, count: *usize) anyerror!void {
+        fn handler(msg: *const @import("../src/Message.zig").Message, args: *const @import("../src/types.zig").ListenerArgs, count: *usize) anyerror!void {
             _ = msg;
+            _ = args;
             count.* += 1;
         }
     }.handler);
 
-    const subscriber2 = try bus.on("test/multi", struct {
-        fn handler(msg: *const @import("../src/Message.zig").Message, count: *usize) anyerror!void {
+    _ = try bus.on("test/multi", struct {
+        fn handler(msg: *const @import("../src/Message.zig").Message, args: *const @import("../src/types.zig").ListenerArgs, count: *usize) anyerror!void {
             _ = msg;
+            _ = args;
             count.* += 1;
         }
     }.handler);
 
     // 发布消息（两个订阅都应该收到）
-    try bus.post("test/multi", "msg1", false);
+    try bus.post("test/multi", "msg1", null);
     try std.testing.expectEqual(@as(usize, 1), count1);
     try std.testing.expectEqual(@as(usize, 1), count2);
 
@@ -1007,7 +1014,7 @@ test "EventBus 多个同一主题的订阅独立管理" {
     _ = subscriber1.off();
 
     // 发布消息（只有第二个订阅应该收到）
-    try bus.post("test/multi", "msg2", false);
+    try bus.post("test/multi", "msg2", null);
     try std.testing.expectEqual(@as(usize, 1), count1); // count1 不变
     try std.testing.expectEqual(@as(usize, 2), count2); // count2 增加
 }

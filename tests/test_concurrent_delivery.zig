@@ -9,14 +9,16 @@ const Node = @import("node.zig");
 var concurrent_delivery_count: std.atomic.Value(usize) = std.atomic.Value(usize).init(0);
 var concurrent_error_count: std.atomic.Value(usize) = std.atomic.Value(usize).init(0);
 
-fn concurrentCallback(msg: Node.Message) anyerror!void {
+fn concurrentCallback(msg: Node.Message, args: Node.ListenerArgs) anyerror!void {
     _ = msg;
     _ = concurrent_delivery_count.fetchAdd(1, .monotonic);
+    _ = args;
 }
 
-fn concurrentErrorCallback(msg: Node.Message) anyerror!void {
+fn concurrentErrorCallback(msg: Node.Message, args: Node.ListenerArgs) anyerror!void {
     _ = msg;
     _ = concurrent_error_count.fetchAdd(1, .monotonic);
+    _ = args;
     return error.TestError;
 }
 
@@ -52,7 +54,7 @@ test "并发投递 - 多个线程同时post消息" {
             fn worker(n: *Node, count: usize) !void {
                 var j: usize = 0;
                 while (j < count) : (j += 1) {
-                    n.post("data", "test", false) catch {};
+                    n.post("data", "test", null) catch {};
                 }
             }
         }.worker, .{ node.?, messages_per_thread });
@@ -99,7 +101,7 @@ test "并发投递 - 多个线程同时emit消息" {
             fn worker(n: *Node, count: usize) !void {
                 var j: usize = 0;
                 while (j < count) : (j += 1) {
-                    n.emit("data", "test", false) catch {};
+                    n.emit("data", "test", null) catch {};
                 }
             }
         }.worker, .{ node.?, messages_per_thread });
@@ -152,7 +154,7 @@ test "并发投递 - 错误隔离不导致崩溃" {
             fn worker(n: *Node, count: usize) !void {
                 var j: usize = 0;
                 while (j < count) : (j += 1) {
-                    n.post("data", "test", false) catch {};
+                    n.post("data", "test", null) catch {};
                 }
             }
         }.worker, .{ node.?, messages_per_thread });
@@ -215,9 +217,9 @@ test "并发投递 - send跨节点通信" {
                 while (j < count) : (j += 1) {
                     // 交替向 node-2 和 node-3 发送
                     if (j % 2 == 0) {
-                        n.send("node-2", "test", false) catch {};
+                        n.send("node-2", "test", null) catch {};
                     } else {
-                        n.send("node-3", "test", false) catch {};
+                        n.send("node-3", "test", null) catch {};
                     }
                 }
             }

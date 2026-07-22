@@ -3,7 +3,9 @@
     "allow": [
       "Bash(git commit *)",
       "Skill(gsd-discuss-phase)",
-      "Skill(gsd-plan-phase)"
+      "Skill(gsd-plan-phase)",
+      "Bash(zig version *)",
+      "Bash(zig build-lib *)"
     ]
   }
 }

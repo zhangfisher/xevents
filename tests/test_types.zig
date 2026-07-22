@@ -90,7 +90,19 @@ const types = struct {
         }
     };
 
-    pub const SubscriptionCallback = *const fn (Message) anyerror;
+    pub const ListenerArgs = struct {
+        io: std.Io,
+        allocator: std.mem.Allocator,
+
+        pub fn init(io: std.Io, allocator: std.mem.Allocator) ListenerArgs {
+            return ListenerArgs{
+                .io = io,
+                .allocator = allocator,
+            };
+        }
+    };
+
+    pub const SubscriptionCallback = *const fn (Message, ListenerArgs) anyerror;
     pub const ErrorCallback = *const fn (anyerror, SubscriptionID, Message) void;
 };
 
@@ -173,8 +185,9 @@ test "Message 引用计数机制" {
 
 test "SubscriptionCallback 类型定义" {
     const dummy_callback = struct {
-        fn callback(msg: types.Message) anyerror {
+        fn callback(msg: types.Message, args: types.ListenerArgs) anyerror {
             _ = msg;
+            _ = args;
             return error.TestError;
         }
     }.callback;

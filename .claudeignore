@@ -1,0 +1,14 @@
+# 依赖与打包产物
+node_modules/
+dist/
+build/
+.next/
+coverage/
+
+# 日志与临时文件
+*.log
+*.tmp
+.env*
+package-lock.json
+pnpm-lock.yaml
+yarn.lock

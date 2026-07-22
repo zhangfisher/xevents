@@ -171,6 +171,33 @@ pub fn build(b: *std.Build) void {
         run_subscriber_demo_cmd.addArgs(args);
     }
 
+    // 创建 error_handler_demo 可执行文件
+    const error_handler_demo_exe = b.addExecutable(.{
+        .name = "error_handler_demo",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("examples/error_handler_demo.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "xeventbus", .module = mod },
+            },
+        }),
+    });
+
+    // 安装 error_handler_demo 演示程序
+    b.installArtifact(error_handler_demo_exe);
+
+    // 添加运行 error_handler_demo 演示程序的步骤
+    const run_error_handler_demo_step = b.step("error-handler-demo", "Run the error handler demo");
+    const run_error_handler_demo_cmd = b.addRunArtifact(error_handler_demo_exe);
+    run_error_handler_demo_step.dependOn(&run_error_handler_demo_cmd.step);
+    run_error_handler_demo_cmd.step.dependOn(b.getInstallStep());
+
+    // 允许传递参数给 error_handler_demo 演示程序
+    if (b.args) |args| {
+        run_error_handler_demo_cmd.addArgs(args);
+    }
+
     // ==================== 测试 ====================
 
     // Creates an executable that will run `test` blocks from the provided module.
@@ -199,6 +226,21 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&run_mod_tests.step);
     test_step.dependOn(&run_exe_tests.step);
+
+    // 添加错误处理器测试
+    const error_handler_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/test_error_handler.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "xeventbus", .module = mod },
+            },
+        }),
+    });
+
+    const run_error_handler_tests = b.addRunArtifact(error_handler_tests);
+    test_step.dependOn(&run_error_handler_tests.step);
 
     // Just like flags, top level steps are also listed in the `--help` menu.
     //

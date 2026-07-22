@@ -4,16 +4,19 @@ const EventBus = @import("../src/eventBus.zig").EventBus;
 const types = @import("../src/types.zig");
 
 // 测试回调
-fn testCallback(msg: types.Message) anyerror!void {
+fn testCallback(msg: types.Message, args: types.ListenerArgs) anyerror!void {
     _ = msg;
+    _ = args;
 }
 
-fn callback1(msg: types.Message) anyerror!void {
+fn callback1(msg: types.Message, args: types.ListenerArgs) anyerror!void {
     _ = msg;
+    _ = args;
 }
 
-fn callback2(msg: types.Message) anyerror!void {
+fn callback2(msg: types.Message, args: types.ListenerArgs) anyerror!void {
     _ = msg;
+    _ = args;
 }
 
 test "subscribe() 返回 Subscriber" {
@@ -21,7 +24,7 @@ test "subscribe() 返回 Subscriber" {
 
     var bus = try EventBus.init(.{
         .allocator = allocator,
-        .io = std.testing.io,
+        .io = std.Io.Threaded.global_single_threaded.io(),
     });
     defer bus.deinit();
 
@@ -36,7 +39,7 @@ test "Subscriber.off() 取消订阅" {
 
     var bus = try EventBus.init(.{
         .allocator = allocator,
-        .io = std.testing.io,
+        .io = std.Io.Threaded.global_single_threaded.io(),
     });
     defer bus.deinit();
 
@@ -62,7 +65,7 @@ test "on()、once()、onMany() 都返回 Subscriber" {
 
     var bus = try EventBus.init(.{
         .allocator = allocator,
-        .io = std.testing.io,
+        .io = std.Io.Threaded.global_single_threaded.io(),
     });
     defer bus.deinit();
 
@@ -85,7 +88,7 @@ test "多次订阅同一主题，取消订阅只移除对应的监听器" {
 
     var bus = try EventBus.init(.{
         .allocator = allocator,
-        .io = std.testing.io,
+        .io = std.Io.Threaded.global_single_threaded.io(),
     });
     defer bus.deinit();
 
@@ -114,7 +117,7 @@ test "Subscriber.off() 对不存在的订阅返回 false" {
 
     var bus = try EventBus.init(.{
         .allocator = allocator,
-        .io = std.testing.io,
+        .io = std.Io.Threaded.global_single_threaded.io(),
     });
     defer bus.deinit();
 

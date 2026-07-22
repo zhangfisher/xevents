@@ -8,6 +8,30 @@ const ListenerItem = @import("Listener.zig").ListenerItem;
 const NodeManager = @import("NodeManager.zig").NodeManager;
 const Subscriber = @import("Subscriber.zig").Subscriber;
 
+// 添加执行器模块导入
+const executors = @import("executors/mod.zig");
+
+/// 执行器函数类型 (EXEC-01)
+/// 定义监听器执行策略的接口
+/// 执行器允许自定义监听器的执行方式：
+/// - Serial: 在调用线程中逐个执行（默认）
+/// - Parallel: 多个监听器并发执行（未来实现）
+/// - Async: 将执行推迟到事件循环/异步框架（未来实现）
+///
+/// 参数:
+///   - eventbus: EventBus实例指针，提供上下文访问
+///   - listeners: 要执行的监听器列表
+///   - msg: 传递给监听器的消息
+///   - args: 执行上下文（I/O、分配器）
+///   - onError: 错误处理回调（可选）
+pub const Executor = *const fn (
+    eventbus: *EventBus,
+    listeners: std.ArrayList(*ListenerItem),
+    msg: types.Message,
+    args: types.ListenerArgs,
+    onError: ?types.ErrorHandler
+) void;
+
 /// EventBus 错误类型
 pub const EventBusError = error{
     DuplicateName,
@@ -21,18 +45,44 @@ pub const EventBusError = error{
 pub const EventBusOptions = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
+    /// 执行器函数（可选，默认使用串行执行器）
+    executor: ?Executor = null,
+    /// 错误处理回调（可选）
+    /// 当监听器执行出错时调用，传递错误上下文信息
+    onError: ?types.ErrorHandler = null,
     // 未来可以添加配置项，例如：
     // - max_nodes: usize, // 最大节点数
     // - enable_metrics: bool, // 是否启用指标收集
     // - default_max_listeners: usize, // 每个主题的默认最大监听器数
 };
 
+/// EventBus.post 操作选项
+pub const EventBusPostOptions = struct {
+    /// 是否保留消息（功能暂不实现，预留接口）
+    retain: ?bool = null,
+
+    /// 创建默认选项（不保留消息）
+    pub fn initDefault() EventBusPostOptions {
+        return .{
+            .retain = null, // 默认不保留
+        };
+    }
+
+    /// 创建保留消息选项
+    pub fn initRetain(retain: bool) EventBusPostOptions {
+        return .{
+            .retain = retain,
+        };
+    }
+};
+
 /// EventBus 结构体（CHAN-01 需求）
 pub const EventBus = struct {
+    /// 保存初始化选项（包含 allocator、io、executor 等配置）
+    options: EventBusOptions,
+
     nodes: *NodeManager, // 节点管理器
     mutex: std.atomic.Mutex, // 保护共享状态
-    allocator: std.mem.Allocator,
-    io: std.Io, // I/O 实例
 
     // 全局监听器树（替代 NodeSubscriptionTable）
     listeners: *ListenersTree,
@@ -46,12 +96,22 @@ pub const EventBus = struct {
         const tree = try allocator.create(ListenersTree);
         tree.* = try ListenersTree.init(allocator);
 
-        // 创建临时EventBus实例用于传递给NodeManager
-        var temp_eventbus = EventBus{
-            .nodes = undefined,
-            .mutex = .unlocked,
+        // 设置执行器（使用自定义执行器或默认串行执行器）
+        const executor = options.executor orelse executors.defaultExecutor();
+
+        // 创建完整的 options 副本，确保 executor 字段有值
+        const final_options = EventBusOptions{
             .allocator = allocator,
             .io = io,
+            .executor = executor,
+            .onError = options.onError,
+        };
+
+        // 创建临时EventBus实例用于传递给NodeManager
+        var temp_eventbus = EventBus{
+            .options = final_options,
+            .nodes = undefined,
+            .mutex = .unlocked,
             .listeners = tree,
         };
 
@@ -85,91 +145,100 @@ pub const EventBus = struct {
 
         // 步骤2: 清理NodeManager
         self.nodes.deinit();
-        self.allocator.destroy(self.nodes);
+        self.options.allocator.destroy(self.nodes);
 
         // 步骤3: 清理全局监听器树
         self.listeners.deinit();
-        self.allocator.destroy(self.listeners);
+        self.options.allocator.destroy(self.listeners);
     }
 
     // ==================== 发布订阅机制核心方法 ====================
 
-    /// 执行监听器列表（私有辅助函数）
-    /// 遍历监听器列表，逐个执行回调，并更新执行次数
-    fn executeListeners(listeners: std.ArrayList(*ListenerItem), msg: types.Message) void {
-        for (listeners.items) |listener_ptr| {
-            // 检查是否已达到最大执行次数
-            if (listener_ptr.isExhausted()) {
-                continue;
-            }
-
-            // 调用监听器回调
-            listener_ptr.callback(msg) catch |err| {
-                std.debug.print("监听器回调错误: {}\n", .{err});
-            };
-
-            // 增加执行次数（通过指针直接修改）
-            listener_ptr.incrementExecution();
-        }
-    }
-
     /// 获取匹配指定主题的监听器列表
     pub fn getListeners(self: *EventBus, topic: []const u8) !std.ArrayList(*ListenerItem) {
-        return self.listeners.root.getMatchingListeners(topic, self.allocator);
+        return self.listeners.root.getMatchingListeners(topic, self.options.allocator);
     }
 
     /// 异步发布消息到主题（一对多，立即返回）
-    pub fn post(self: *EventBus, topic: []const u8, payload: []const u8, retain: bool) !void {
+    /// topic: 消息主题
+    /// payload: 消息负载
+    /// options: 发布选项（可选，null 使用默认值）
+    /// 返回: 实际接收到消息的监听器数量
+    pub fn post(self: *EventBus, topic: []const u8, payload: []const u8, options: ?EventBusPostOptions) !usize {
+        // 处理 options
+        const opts = options orelse EventBusPostOptions.initDefault();
+        const retain = opts.retain orelse false;
         _ = retain; // 暂不使用
 
         // 步骤1: 构造完整消息类型
-        const full_type = try std.fmt.allocPrint(self.allocator, "{s}", .{topic});
-        defer self.allocator.free(full_type);
+        const full_type = try std.fmt.allocPrint(self.options.allocator, "{s}", .{topic});
+        defer self.options.allocator.free(full_type);
 
         // 步骤2: 创建消息元数据
-        var meta = types.MetaMap.init(self.allocator);
-        defer meta.deinit(self.allocator);
+        var meta = types.MetaMap.init(self.options.allocator);
+        defer meta.deinit(self.options.allocator);
 
         // 步骤3: 创建消息对象
-        var msg = try types.Message.init(self.allocator, full_type, payload, meta);
+        var msg = try types.Message.init(self.options.allocator, full_type, payload, meta);
         defer msg.deinit();
 
         // 步骤4: 从监听器树中获取匹配的监听器
         var listeners = try self.getListeners(full_type);
-        defer listeners.deinit(self.allocator);
+        defer listeners.deinit(self.options.allocator);
 
-        // 步骤5: 执行所有监听器
-        executeListeners(listeners, msg);
+        // 步骤5: 使用执行器执行所有监听器，传递EventBus的错误处理器
+        const args = types.ListenerArgs.init(self.options.io, self.options.allocator);
+        const executor = self.options.executor orelse executors.defaultExecutor();
+        executor(self, listeners, msg, args, self.options.onError);
+
+        // 返回监听器数量
+        return listeners.items.len;
     }
 
     /// 同步发布消息到主题（一对多，等待完成）
-    pub fn emit(self: *EventBus, topic: []const u8, payload: []const u8, retain: bool) !void {
+    /// topic: 消息主题
+    /// payload: 消息负载
+    /// options: 发布选项（可选，null 使用默认值）
+    /// 返回: 实际接收到消息的监听器数量
+    pub fn emit(self: *EventBus, topic: []const u8, payload: []const u8, options: ?EventBusPostOptions) !usize {
         // 当前实现与 post 相同（都是同步执行）
-        return self.post(topic, payload, retain);
+        return self.post(topic, payload, options);
     }
 
     /// 向其他节点发送消息（点对点，立即返回）
-    pub fn send(self: *EventBus, target: []const u8, payload: []const u8, retain: bool) !void {
+    /// target: 目标节点名称
+    /// payload: 消息负载
+    /// options: 发布选项（可选，null 使用默认值）
+    /// 返回: 实际接收到消息的监听器数量
+    pub fn send(self: *EventBus, target: []const u8, payload: []const u8, options: ?EventBusPostOptions) !usize {
+        // 处理 options
+        const opts = options orelse EventBusPostOptions.initDefault();
+        const retain = opts.retain orelse false;
         _ = retain; // 暂不使用
 
         // 步骤1: 构造目标主题 "<target_name>/_send"
-        const msg_type = try std.fmt.allocPrint(self.allocator, "{s}/_send", .{target});
-        defer self.allocator.free(msg_type);
+        const msg_type = try std.fmt.allocPrint(self.options.allocator, "{s}/_send", .{target});
+        defer self.options.allocator.free(msg_type);
 
         // 步骤2: 创建消息元数据
-        var meta = types.MetaMap.init(self.allocator);
-        defer meta.deinit(self.allocator);
+        var meta = types.MetaMap.init(self.options.allocator);
+        defer meta.deinit(self.options.allocator);
 
         // 步骤3: 创建消息对象
-        var msg = try types.Message.init(self.allocator, msg_type, payload, meta);
+        var msg = try types.Message.init(self.options.allocator, msg_type, payload, meta);
         defer msg.deinit();
 
         // 步骤4: 从监听器树中获取匹配的监听器
         var listeners = try self.getListeners(msg_type);
-        defer listeners.deinit(self.allocator);
+        defer listeners.deinit(self.options.allocator);
 
-        // 步骤5: 执行所有监听器
-        executeListeners(listeners, msg);
+        // 步骤5: 使用执行器执行所有监听器，传递EventBus的错误处理器
+        const args = types.ListenerArgs.init(self.options.io, self.options.allocator);
+        const executor = self.options.executor orelse executors.defaultExecutor();
+        executor(self, listeners, msg, args, self.options.onError);
+
+        // 返回监听器数量
+        return listeners.items.len;
     }
 
     // ==================== 订阅管理方法 ====================
@@ -195,11 +264,11 @@ pub const EventBus = struct {
         const subscription_id = self.listeners.generateId();
 
         // 步骤2: 创建监听器（使用内存分配器分配，以便后续释放）
-        const listener_ptr = try self.allocator.create(ListenerItem);
-        errdefer self.allocator.destroy(listener_ptr);
+        const listener_ptr = try self.options.allocator.create(ListenerItem);
+        errdefer self.options.allocator.destroy(listener_ptr);
 
         listener_ptr.* = try ListenerItem.init(
-            self.allocator,
+            self.options.allocator,
             callback,
             max_executions,
             if (tag.len > 0) tag else null,
@@ -210,7 +279,7 @@ pub const EventBus = struct {
 
         // 步骤3: 使用 getListenersByPath 获取目标列表（created=true，自动创建节点）
         const listeners_opt = try self.listeners.root.getListenersByPath(
-            self.allocator,
+            self.options.allocator,
             topic,
             true, // created=true，自动创建缺失的节点
         );
@@ -219,13 +288,13 @@ pub const EventBus = struct {
         const listeners = listeners_opt.?;
 
         // 步骤4: 将监听器添加到目标列表
-        try listeners.append(self.allocator, listener_ptr);
+        try listeners.append(self.options.allocator, listener_ptr);
 
         // 步骤5: 返回订阅者令牌（包含 listeners 引用）
         return Subscriber{
             .listeners = listeners,
             .id = subscription_id,
-            .allocator = self.allocator,
+            .allocator = self.options.allocator,
         };
     }
 
@@ -238,7 +307,7 @@ pub const EventBus = struct {
         topic: []const u8,
         callback: types.Listener,
     ) !Subscriber {
-        const meta = std.StringHashMap([]const u8).init(self.allocator);
+        const meta = std.StringHashMap([]const u8).init(self.options.allocator);
         return self.subscribe(topic, callback, 0, "", meta);
     }
 
@@ -251,7 +320,7 @@ pub const EventBus = struct {
         topic: []const u8,
         callback: types.Listener,
     ) !Subscriber {
-        const meta = std.StringHashMap([]const u8).init(self.allocator);
+        const meta = std.StringHashMap([]const u8).init(self.options.allocator);
         return self.subscribe(topic, callback, 1, "", meta);
     }
 
@@ -266,7 +335,7 @@ pub const EventBus = struct {
         callback: types.Listener,
         count: u16,
     ) !Subscriber {
-        const meta = std.StringHashMap([]const u8).init(self.allocator);
+        const meta = std.StringHashMap([]const u8).init(self.options.allocator);
         return self.subscribe(topic, callback, count, "", meta);
     }
 
@@ -276,7 +345,7 @@ pub const EventBus = struct {
     pub fn off(self: *EventBus, topic: []const u8, callback: types.Listener) bool {
         // 步骤1: 使用 getListenersByPath 获取目标监听器列表
         const listeners_opt = self.listeners.root.getListenersByPath(
-            self.allocator,
+            self.options.allocator,
             topic,
             false, // created=false，不自动创建节点
         ) catch return false;
@@ -296,7 +365,7 @@ pub const EventBus = struct {
 
                 // 释放 ListenerItem
                 listener_ptr.deinit();
-                self.allocator.destroy(listener_ptr);
+                self.options.allocator.destroy(listener_ptr);
 
                 return true; // 成功退订
             }

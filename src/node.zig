@@ -10,6 +10,7 @@ const Subscriber = @import("Subscriber.zig").Subscriber;
 const Subscription = @import("Subscription.zig").Subscription;
 const NodeSubscriptionTable = @import("SubscriptionTable.zig").NodeSubscriptionTable;
 const EventBus = @import("eventBus.zig").EventBus; // Phase 2 新增：用于调用全局订阅ID生成器
+const EventBusPostOptions = @import("eventBus.zig").EventBusPostOptions; // 消息发布选项
 
 /// Node 结构体（重构版本 - 委托给 EventBus）
 pub const Node = struct {
@@ -145,8 +146,9 @@ pub const Node = struct {
     /// 立即返回，不等待订阅者执行完成
     /// msg_type: 消息类型（主题）
     /// payload: 消息负载
-    /// retain: 是否保留消息（暂不实现，在 Phase 3 中实现）
-    pub fn post(self: *Node, msg_type: []const u8, payload: []const u8, retain: bool) !void {
+    /// options: 发布选项（可选，null 使用默认值）
+    /// 返回: 实际接收到消息的监听器数量
+    pub fn post(self: *Node, msg_type: []const u8, payload: []const u8, options: ?EventBusPostOptions) !usize {
         if (self.state.load(.monotonic) != .Active) {
             return error.NodeNotActive;
         }
@@ -160,15 +162,16 @@ pub const Node = struct {
         );
         defer self.allocator.free(full_topic);
 
-        return bus.post(full_topic, payload, retain);
+        return bus.post(full_topic, payload, options);
     }
 
     /// 同步发布消息（CHAN-05 需求，实现决策 D-12）
     /// 等待所有订阅者执行完成
     /// msg_type: 消息类型（主题）
     /// payload: 消息负载
-    /// retain: 是否保留消息
-    pub fn emit(self: *Node, msg_type: []const u8, payload: []const u8, retain: bool) !void {
+    /// options: 发布选项（可选，null 使用默认值）
+    /// 返回: 实际接收到消息的监听器数量
+    pub fn emit(self: *Node, msg_type: []const u8, payload: []const u8, options: ?EventBusPostOptions) !usize {
         if (self.state.load(.monotonic) != .Active) {
             return error.NodeNotActive;
         }
@@ -181,19 +184,20 @@ pub const Node = struct {
         );
         defer self.allocator.free(full_topic);
 
-        return bus.emit(full_topic, payload, retain);
+        return bus.emit(full_topic, payload, options);
     }
 
     /// 向其他节点发送消息（CHAN-06 需求，实现决策 D-13, D-14）
     /// target_name: 目标节点名称
     /// payload: 消息负载
-    /// retain: 是否保留消息
-    pub fn send(self: *Node, target_name: []const u8, payload: []const u8, retain: bool) !void {
+    /// options: 发布选项（可选，null 使用默认值）
+    /// 返回: 实际接收到消息的监听器数量
+    pub fn send(self: *Node, target_name: []const u8, payload: []const u8, options: ?EventBusPostOptions) !usize {
         if (self.state.load(.monotonic) != .Active) {
             return error.NodeNotActive;
         }
 
         const bus: *EventBus = @ptrCast(@alignCast(self.event_bus));
-        return bus.send(target_name, payload, retain);
+        return bus.send(target_name, payload, options);
     }
 };

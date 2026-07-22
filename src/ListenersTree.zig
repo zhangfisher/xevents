@@ -245,7 +245,10 @@ pub const ListenerTreeNode = struct {
                 // 如果 created=true，创建新节点
                 const new_node = try current_node.allocator.create(ListenerTreeNode);
                 new_node.* = try ListenerTreeNode.init(current_node.allocator);
-                try current_node.children.put(part, new_node);
+
+                // 复制键以确保生命周期
+                const key_copy = try current_node.allocator.dupe(u8, part);
+                try current_node.children.put(key_copy, new_node);
                 current_node = new_node;
             } else {
                 // 如果 created=false 且节点不存在，返回 null

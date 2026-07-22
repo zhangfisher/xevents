@@ -11,6 +11,7 @@ pub const NodeOptions = @import("NodeOptions.zig").NodeOptions;
 // 导出 EventBus 模块
 pub const EventBus = @import("eventBus.zig").EventBus;
 pub const EventBusOptions = @import("eventBus.zig").EventBusOptions;
+pub const EventBusPostOptions = @import("eventBus.zig").EventBusPostOptions;
 
 // 导出 Node 模块
 pub const Node = @import("node.zig").Node;
@@ -20,6 +21,18 @@ pub const types = @import("types.zig");
 
 // 直接导出 Message 类型以便外部使用
 pub const Message = @import("types.zig").Message;
+
+// 直接导出 ListenerArgs 类型以便外部使用
+pub const ListenerArgs = @import("types.zig").ListenerArgs;
+
+// 导出 Executor 类型以便外部使用
+pub const Executor = @import("eventBus.zig").Executor;
+
+// 导出 ErrorHandler 类型以便外部使用
+pub const ErrorHandler = @import("types.zig").ErrorHandler;
+
+// 导出默认执行器
+pub const defaultExecutor = @import("executors/mod.zig").defaultExecutor;
 
 // 导出 Subscriber 模块
 pub const Subscriber = @import("Subscriber.zig").Subscriber;

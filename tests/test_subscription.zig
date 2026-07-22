@@ -6,14 +6,16 @@ const EventBus = @import("../src/eventBus.zig").EventBus;
 const Node = @import("../src/node.zig");
 
 // 测试辅助回调
-fn testCallback(msg: Node.Message) anyerror!void {
+fn testCallback(msg: Node.Message, args: Node.ListenerArgs) anyerror!void {
     _ = msg;
+    _ = args;
     return error.TestError;
 }
 
 // 测试辅助回调
-fn testCallback(msg: types.Message) anyerror!void {
+fn testCallback(msg: types.Message, args: types.ListenerArgs) anyerror!void {
     _ = msg;
+    _ = args;
     return error.TestError;
 }
 
